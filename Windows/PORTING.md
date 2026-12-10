@@ -477,8 +477,9 @@ used as a test set. Native ones all build with `xtool dev build`:
   - ExtensionKit extensions (`EXAppExtensionAttributes` in their Info.plist: App Intents, Background Assets)
     were built as Foundation extensions in `PlugIns/`. Now product type `extensionkit-extension`, embedded
     in `Extensions/`, attribute generation off (needs `exutil`, not in the SDK; the Info.plist has them).
-  - Open: the SDK's actool (sweetpad-actool) writes no `Assets.car` for a catalog of colors only (the
-    widget template's AccentColor / WidgetBackground); with an image it does.
+  - No `Assets.car` for the widget template: not a bug. Its AccentColor / WidgetBackground color sets have
+    no color value (`{"idiom": "universal"}` only), so there is nothing to compile; with an image the car
+    is written.
   - Not covered: App Clips (no `xtool.yml` notion), build settings per extension (kxbuild's templates set
     e.g. `ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME`), signing of each type (a free account can't
     sign Network Extension, Family Controls, credential provider, App Clip).
