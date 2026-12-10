@@ -90,7 +90,12 @@ Runtime needs the vcpkg DLLs on PATH (`env.sh` adds `vcpkg/installed/x64-windows
    `FileSystemMonitor` to `DependencyKey` (the Mac one does), so on Linux the live value is never used.
 3. **Runtime check**, command by command vs Linux: `auth login/status/logout`, `ds teams/devices/certificates/identifiers/profiles`,
    `anisette`, `sdk build|install|status|update|remove`, `new`, `dev build|run|generate-xcode-project|build-server`,
-   `devices`, `install`, `launch`, `uninstall`, `setup`. Known suspects:
+   `devices`, `install`, `launch`, `uninstall`, `setup`.
+   Checked so far (Release build, 2026-12-10): `--version`, `--help`, `auth status`, `sdk status`,
+   `ds teams|certificates|identifiers|devices|profiles` (all list correctly), `devices` (waits until the
+   phone is reachable, then `raspi-wifi [usb]`), `dev build`, `dev build --sign`, `dev run` (PetNote,
+   Ice Cubes). Not yet: `auth login|logout`, `ds anisette`, `sdk build|install|update|remove`, `new`,
+   `dev generate-xcode-project|build-server`, `install`, `launch`, `uninstall`, `setup`. Known suspects:
    - `LSPConfig.swift`: `"/usr/bin/env", "xtool"` as the build-server argv;
    - `DarwinSDK.swift`: XDG / home paths for the SDK location;
    - `SDKBuilder`: Linux-only tools/paths when building the SDK; Windows-host linker (`ld64.lld.exe`, `llvm-lib`, see upstream PR #330);
