@@ -64,7 +64,13 @@ public struct ToolchainProvider: DependencyKey, Sendable {
             throw Console.Error("Failed to query Swift compiler info: \(error)")
         }
 
+        #if os(Windows)
+        // swiftc reports a backslash path on Windows; the suffix checks below
+        // use "/", which Windows accepts as a separator too.
+        let runtimeResourcePath = targetInfo.paths.runtimeResourcePath.replacingOccurrences(of: "\\", with: "/")
+        #else
         let runtimeResourcePath = targetInfo.paths.runtimeResourcePath
+        #endif
         let swiftVersion = try SwiftVersion(targetInfo.compilerVersion).orThrow(
             Console.Error("Could not parse Swift version: '\(targetInfo.compilerVersion)'")
         )

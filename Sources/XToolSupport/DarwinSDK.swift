@@ -22,7 +22,7 @@ public struct DarwinSDK: Sendable {
         }
 
         deinit {
-            try? FileManager.default.removeItem(at: url)
+            try? removeTree(at: url)
         }
     }
 
@@ -41,6 +41,12 @@ public struct DarwinSDK: Sendable {
 
     package var developerDirectory: URL {
         bundle.appendingPathComponent("Xcode.app/Contents/Developer", isDirectory: true)
+    }
+
+    /// Xcode's iOS developer disk image, unpacked (`Restore/BuildManifest.plist`…),
+    /// for debugging iOS 17+ devices. Absent in SDKs built before epoch 7 or from Xcode < 15.
+    package var iOSDeveloperDiskImageDirectory: URL {
+        bundle.appendingPathComponent(DeveloperDiskImages.iOSPath, isDirectory: true)
     }
 
     static func swiftPMDirectory(
@@ -96,7 +102,7 @@ public struct DarwinSDK: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let bundle = directory.appendingPathComponent("darwin.xtoolsdk.tmp", isDirectory: true)
         if FileManager.default.fileExists(atPath: bundle.path) {
-            try FileManager.default.removeItem(at: bundle)
+            try removeTree(at: bundle)
         }
         return TemporaryBundle(url: bundle)
     }
@@ -124,6 +130,16 @@ public struct DarwinSDK: Sendable {
     }
 
     public func remove() throws {
-        try FileManager.default.removeItem(at: bundle)
+        try removeTree(at: bundle)
     }
+}
+
+/// `removeItem`, but an SDK on Windows nests past MAX_PATH (and a leftover
+/// stage may hold names Foundation can't address).
+private func removeTree(at url: URL) throws {
+    #if os(Windows)
+    try FileManager.default.longPathRemoveItem(at: url)
+    #else
+    try FileManager.default.removeItem(at: url)
+    #endif
 }

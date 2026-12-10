@@ -18,7 +18,15 @@ struct EmulatedTools: Sendable, TestDependencyKey {
     ) async throws -> EmulatedToolResult {
         guard let toolPath = commandLine.first else { return .deferred }
         let toolURL = URL(fileURLWithPath: toolPath)
+        #if os(Windows)
+        // the toolset's emulated tools are `strip.exe` etc. on Windows
+        var toolName = toolURL.lastPathComponent
+        if toolURL.pathExtension.lowercased() == "exe" {
+            toolName = toolURL.deletingPathExtension().lastPathComponent
+        }
+        #else
         let toolName = toolURL.lastPathComponent
+        #endif
         guard let tool = tools[toolName] else { return .deferred }
         return try await tool.execute(
             commandLine: commandLine,

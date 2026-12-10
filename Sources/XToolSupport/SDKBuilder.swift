@@ -5,6 +5,9 @@ import libunxip
 import Subprocess
 import XKit // HTTPClient, stdoutSafe
 import XUtils // System.File{Path,Descriptor}
+#if os(Windows)
+import WinSDK
+#endif
 
 struct SDKBuilder {
     enum Arch: String {
@@ -76,7 +79,7 @@ struct SDKBuilder {
     let mode: Mode
 
     // bump this when the sdk builder logic changes
-    static let sdkEpoch = 6
+    static let sdkEpoch = 7
 
     // tag from https://github.com/xtool-org/darwin-tools-linux-llvm
     static let darwinToolsVersion = "1.2.0"
@@ -138,6 +141,17 @@ struct SDKBuilder {
             .write(to: output.appendingPathComponent("darwin-sdk-version.txt"))
     }
 
+    #if os(Windows)
+    // The system bsdtar: a GNU tar earlier in PATH (Git for Windows) reads `C:\…` as a remote host.
+    private static var tar: Executable {
+        let environment = ProcessInfo.processInfo.environment
+        let root = environment.first { $0.key.uppercased() == "SYSTEMROOT" }?.value ?? #"C:\Windows"#
+        return .path(FilePath(root).appending("System32").appending("tar.exe"))
+    }
+    #else
+    private static var tar: Executable { .name("tar") }
+    #endif
+
     private func fetchTarball(
         url: URL,
         destination directory: URL,
@@ -153,6 +167,13 @@ struct SDKBuilder {
             let source = URL(fileURLWithPath: path)
             if source.dirExists {
                 d.out.print("[Copying \(displayName)] \(source.path)")
+                #if os(Windows)
+                // no cp/chmod here; Windows copies come out writable
+                for child in try FileManager.default.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) {
+                    try FileManager.default.copyItem(at: child, to: directory.appendingPathComponent(child.lastPathComponent))
+                }
+                return
+                #else
                 try await Subprocess.run(
                     .name("cp"),
                     arguments: ["-RL", "\(source.path)/.", "."],
@@ -171,11 +192,12 @@ struct SDKBuilder {
                 )
                 .checkSuccess()
                 return
+                #endif
             }
 
             d.out.print("[Extracting \(displayName)] \(source.path)")
             try await Subprocess.run(
-                .name("tar"),
+                Self.tar,
                 arguments: ["xzf", source.path],
                 workingDirectory: FilePath(directory),
                 output: .discarded,
@@ -197,7 +219,7 @@ struct SDKBuilder {
 
         defer { d.out.print() }
         try await Subprocess.run(
-            .name("tar"),
+            Self.tar,
             arguments: ["xzf", "-"],
             workingDirectory: FilePath(directory),
             input: .inputWriter,
@@ -224,9 +246,17 @@ struct SDKBuilder {
 
     private func installToolset(in output: URL) async throws {
         let toolsetDir = output.appendingPathComponent("toolset")
+        #if os(Windows)
+        // A Windows build of the same LLVM (see Windows/build-darwin-tools.sh); until
+        // darwin-tools-linux-llvm publishes one, pass it with XTL_TOOLSET_TARBALL.
+        // The Windows Swift toolchain's own lld refuses iOS and can't read Xcode 27's TBDs.
+        let platform = "windows-"
+        #else
+        let platform = ""
+        #endif
         let url = URL(string: """
         https://github.com/xtool-org/darwin-tools-linux-llvm/releases/download/\
-        v\(Self.darwinToolsVersion)/toolset-\(arch.rawValue).tar.gz
+        v\(Self.darwinToolsVersion)/toolset-\(platform)\(arch.rawValue).tar.gz
         """)!
         try await fetchTarball(
             url: url,
@@ -235,6 +265,9 @@ struct SDKBuilder {
             envOverride: "XTL_TOOLSET_TARBALL",
         )
 
+        #if os(Windows)
+        try installToolEmulators(in: toolsetDir.appendingPathComponent("bin"))
+        #else
         let emulatorURL = toolsetDir.appending(path: "bin/xtool-emulate-tool")
         try Data("""
         #!/bin/sh
@@ -252,14 +285,41 @@ struct SDKBuilder {
                 withDestinationPath: "xtool-emulate-tool"
             )
         }
+        #endif
     }
+
+    #if os(Windows)
+    /// The shell-script emulator and its symlinks can't work on Windows: each
+    /// emulated tool is a copy of a small launcher that does the same thing.
+    private func installToolEmulators(in bin: URL) throws {
+        guard let xtool = Bundle.main.executableURL else {
+            throw Console.Error("Could not locate the xtool executable")
+        }
+        let launcher = xtool.deletingLastPathComponent().appendingPathComponent("xtool-emulate-tool.exe")
+        guard FileManager.default.fileExists(atPath: launcher.path) else {
+            throw Console.Error("xtool-emulate-tool.exe is missing; it must be next to '\(xtool.path)'")
+        }
+        for tool in Self.toolsToEmulate {
+            try FileManager.default.copyItem(at: launcher, to: bin.appendingPathComponent("\(tool).exe"))
+        }
+    }
+    #endif
 
     private func installMacros(in output: URL) async throws {
         let toolsetDir = output.appendingPathComponent("toolset")
 
+        #if os(Windows)
+        // A Windows build of the server (see Windows/build-oam.sh); until OpenAppleMacros
+        // publishes one, pass it with XTL_OAM_TARBALL.
+        let platform = "windows-"
+        let server = "OpenAppleMacrosServer.exe"
+        #else
+        let platform = ""
+        let server = "OpenAppleMacrosServer"
+        #endif
         let url = URL(string: """
         https://github.com/xtool-org/OpenAppleMacros/releases/download/\
-        v\(Self.oamVersion)/OpenAppleMacrosServer-\(arch.rawValue).tar.gz
+        v\(Self.oamVersion)/OpenAppleMacrosServer-\(platform)\(arch.rawValue).tar.gz
         """)!
 
         let tmpMacrosDir = output.appendingPathComponent("OpenAppleMacros")
@@ -278,8 +338,8 @@ struct SDKBuilder {
             from: Data(contentsOf: tmpMacrosDir.appendingPathComponent("info.json"))
         )
         try FileManager.default.moveItem(
-            at: tmpMacrosDir.appendingPathComponent("OpenAppleMacrosServer"),
-            to: toolsetDir.appendingPathComponent("bin/OpenAppleMacrosServer")
+            at: tmpMacrosDir.appendingPathComponent(server),
+            to: toolsetDir.appendingPathComponent("bin/\(server)")
         )
         try FileManager.default.removeItem(at: tmpMacrosDir)
 
@@ -290,7 +350,12 @@ struct SDKBuilder {
         // yes we can handle said modules. the actual logic lives in the OpenAppleMacros
         // server.
         for library in macrosInfo.plugins {
+            #if os(Windows)
+            // swiftc looks for `<module>.dll` on Windows
+            let target = pluginsDir.appendingPathComponent("\(library).dll")
+            #else
             let target = pluginsDir.appendingPathComponent("lib\(library).so")
+            #endif
             try Data().write(to: target)
         }
     }
@@ -325,10 +390,12 @@ struct SDKBuilder {
                 throw Console.Error("Unrecognized xip layout (multiple apps found)")
             }
             cleanupStageDir = stage
+            try await installDeveloperDiskImages(from: appDir, in: output)
         case (.xip(let inputPath), .buildNormal):
             wanted = try await extractXIP(inputPath: inputPath, outDir: output.path)
             appDir = expectedAppDir
             cleanupStageDir = nil
+            try await installDeveloperDiskImages(from: appDir, in: output)
             try cleanUpXcode(appDir)
         case (.xip, .update):
             throw Console.Error("Can't update with xip input")
@@ -336,6 +403,7 @@ struct SDKBuilder {
             appDir = URL(fileURLWithPath: appPath)
             wanted = nil
             cleanupStageDir = nil
+            try await installDeveloperDiskImages(from: appDir, in: output)
         case (.app(let appPath), .update):
             appDir = URL(fileURLWithPath: appPath)
             wanted = nil
@@ -358,6 +426,7 @@ struct SDKBuilder {
                 }
                 try await FileManager.default.copyItem(at: sourceFile, to: expectedFile, preserveOwner: false)
             }
+            try await installDeveloperDiskImages(from: source, in: output)
             appDir = expectedAppDir
             wanted = nil
             cleanupStageDir = nil
@@ -377,7 +446,12 @@ struct SDKBuilder {
             try Task.checkCancellation()
 
             let url = appDir.appendingPathComponent(next)
+            #if os(Windows)
+            // Foundation hits MAX_PATH here too (the stage copy is deeper still).
+            let contents = try FileManager.default.longPathContentsOfDirectory(at: url)
+            #else
             let contents = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey])
+            #endif
             for child in contents {
                 let path = "\(next)/\(child.lastPathComponent)"
                 guard Self.isWanted(path[...]) else { continue }
@@ -398,12 +472,25 @@ struct SDKBuilder {
                 guard !insideDeveloper.isEmpty else { continue }
                 let dest = dev.appendingPathComponent(String(insideDeveloper))
 
-                if try child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                #if os(Windows)
+                let isDirectory = child.hasDirectoryPath
+                #else
+                let isDirectory = try child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+                #endif
+                if isDirectory {
                     toDoDirs.append(path)
+                    #if os(Windows)
+                    try FileManager.default.longPathCreateDirectory(at: dest)
+                    #else
                     try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: false)
+                    #endif
                 } else {
                     // Slim SDKs contain independent copies of just the selected developer files.
+                    #if os(Windows)
+                    try FileManager.default.longPathCopyFile(at: child, to: dest)
+                    #else
                     try FileManager.default.copyItem(at: child, to: dest)
+                    #endif
                 }
             }
         }
@@ -416,7 +503,11 @@ struct SDKBuilder {
 
         if let cleanupStageDir {
             d.out.print("[Cleaning up]")
+            #if os(Windows)
+            try FileManager.default.longPathRemoveItem(at: cleanupStageDir)
+            #else
             try FileManager.default.removeItem(at: cleanupStageDir)
+            #endif
         }
 
         try Data().write(to: output.appendingPathComponent("slim-marker"))
@@ -447,6 +538,17 @@ struct SDKBuilder {
         }
     }
 
+    /// Unpacks Xcode's iOS developer disk image into the SDK, for debugging on
+    /// iOS 17+ devices (see `DeveloperDiskImages`). Must run while the Xcode
+    /// at `appDir` still has its `Contents/Resources`.
+    private func installDeveloperDiskImages(from appDir: URL, in output: URL) async throws {
+        d.out.print("[Installing developer disk image]")
+        let destination = output.appendingPathComponent(DeveloperDiskImages.iOSPath)
+        if try await !DeveloperDiskImages.install(fromXcode: appDir, to: destination) {
+            d.out.print("This Xcode has no iOS developer disk image (needs Xcode 15+), skipping")
+        }
+    }
+
     private func extractXIP(inputPath: String, outDir: String) async throws -> Int {
         // unxip doesn't like cooperative cancellation atm so shield it.
         // if the user does a ^C during unxip, we'll just wait until extraction
@@ -459,7 +561,12 @@ struct SDKBuilder {
     // returns the number of files we actually want to keep,
     // useful for computing progress % during fs traversal
     private func _extractXIP(inputPath: String, outDir: String) async throws -> Int {
+        #if os(Windows)
+        // Paths are UTF-16 on Windows: no implicit String-to-C-string open.
+        let fd = try FileDescriptor.open(FilePath(inputPath), .readOnly)
+        #else
         let fd = try FileDescriptor.open(inputPath, .readOnly)
+        #endif
         defer { try? fd.close() }
 
         let length = try fd.seek(offset: 0, from: .end)

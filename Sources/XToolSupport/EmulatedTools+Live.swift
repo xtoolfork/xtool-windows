@@ -136,7 +136,13 @@ private struct MetalTool: EmulatedTool {
 
 extension Environment {
     init(_ dictionary: [String: String]) {
-        self = .custom([]).updating(
+        #if os(Windows)
+        // Windows' custom environment is a dictionary.
+        let empty: Environment = .custom([:])
+        #else
+        let empty: Environment = .custom([])
+        #endif
+        self = empty.updating(
             Dictionary(uniqueKeysWithValues: dictionary.map {
                 (Environment.Key(stringLiteral: $0.key), $0.value)
             })
@@ -158,7 +164,9 @@ extension TerminationStatus {
     var emulatedToolExitStatus: EmulatedToolExitStatus {
         switch self {
         case .exited(let code): .exit(numericCast(code))
+        #if !os(Windows)
         case .signaled(let signal): .uncaughtSignal(numericCast(signal))
+        #endif
         }
     }
 }

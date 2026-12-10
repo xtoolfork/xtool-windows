@@ -59,6 +59,11 @@ let package = Package(
             name: "xtool",
             targets: ["xtool"]
         ),
+        // Installed into the Darwin SDK's toolset on Windows, see SDKBuilder.
+        .executable(
+            name: "xtool-emulate-tool",
+            targets: ["xtool-emulate-tool"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/xtool-org/xtool-core", .upToNextMinor(from: "1.5.1")),
@@ -279,6 +284,9 @@ let package = Package(
             ],
             cSettings: cSettings,
             swiftSettings: swiftSettings,
+        ),
+        .executableTarget(
+            name: "xtool-emulate-tool"
         ),
     ]
 )
