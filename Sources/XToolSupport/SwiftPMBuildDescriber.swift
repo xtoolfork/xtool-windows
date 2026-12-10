@@ -91,7 +91,12 @@ struct SwiftPMBuildDescriber {
                 .init(id: "\(id):product", ref: .targetProduct(id: product.packageProduct.id)),
             ])),
         ]
-        let resources = resourceBuildFiles(product, root: root, project: &project)
+        let (compiled, resources) = resourceBuildFiles(product, root: root, project: &project)
+        if !compiled.isEmpty {
+            // Asset catalogs, Interface Builder files and string catalogs are compiled (actool, ibtool,
+            // xcstringstool) into the bundle, as in an Xcode target; copied verbatim, iOS can't read them.
+            phases.append(.copyBundleResources(.init(id: "\(id):compiled-resources", files: compiled)))
+        }
         if !resources.isEmpty {
             // Copy verbatim, including directory resources, just as the original packer did.
             phases.append(.copyFiles(.init(
@@ -161,23 +166,37 @@ struct SwiftPMBuildDescriber {
         return settings
     }
 
+    /// Resources Swift Build compiles into the bundle, by file extension.
+    private static let compiledResourceExtensions: Set<String> = ["xcassets", "storyboard", "xib", "xcstrings"]
+
+    /// The resources of `product`: those to compile, and those to copy verbatim.
     private func resourceBuildFiles(
         _ product: ProjectProduct, root: URL, project: inout XPIF.Project
-    ) -> [XPIF.BuildFile] {
+    ) -> (compiled: [XPIF.BuildFile], verbatim: [XPIF.BuildFile]) {
         var visited: Set<String> = []
+        var compiled: [XPIF.BuildFile] = []
+        var verbatim: [XPIF.BuildFile] = []
         let paths = product.resources + (product.iconPath.map { [$0] } ?? [])
-        return paths.enumerated().compactMap { index, path in
+        for (index, path) in paths.enumerated() {
             let url = URL(fileURLWithPath: path, relativeTo: root).standardizedFileURL
-            guard visited.insert(url.path).inserted else { return nil }
+            guard visited.insert(url.path).inserted else { continue }
+            let compile = Self.compiledResourceExtensions.contains(url.pathExtension.lowercased())
             var isDirectory: ObjCBool = false
             _ = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
             let id: XPIF.GUID = "\(product.targetGUID):resource:\(index)"
             let reference = project.mainGroup.addFileReference { _ in
+                // A folder file type would make an asset catalog a folder reference, copied as is;
+                // without one Swift Build types it by extension.
                 XPIF.FileReference(id: "\(id):ref", path: url.path, pathBase: .absolute,
-                                   fileType: isDirectory.boolValue ? "folder" : nil)
+                                   fileType: isDirectory.boolValue && !compile ? "folder" : nil)
             }
-            return .init(id: id, fileRef: reference)
+            if compile {
+                compiled.append(.init(id: id, fileRef: reference))
+            } else {
+                verbatim.append(.init(id: id, fileRef: reference))
+            }
         }
+        return (compiled, verbatim)
     }
 
     private func writeIfChanged(_ data: Data, to url: URL) throws {
