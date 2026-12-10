@@ -1,6 +1,9 @@
 import Foundation
 import XUtils
 import Dependencies
+#if os(Windows)
+import WinSDK
+#endif
 
 package typealias Console = XUtils::Console
 
@@ -35,18 +38,17 @@ extension Console {
 
     private static func withoutEcho<T>(_ action: () async throws -> T) async rethrows -> T {
         #if os(Windows)
-        // based on https://stackoverflow.com/a/4497117/3769927
-        // TODO: Confirm that this works (or even compiles)
+        // The password is read from stdin: turn off its echo if it's a console
+        // (if it's redirected there is no echo to turn off, as with termios).
+        let input = GetStdHandle(STD_INPUT_HANDLE)
+        var oldMode: DWORD = 0
+        guard GetConsoleMode(input, &oldMode) else {
+            return try await action()
+        }
+        SetConsoleMode(input, oldMode & ~DWORD(ENABLE_ECHO_INPUT))
+        defer { SetConsoleMode(input, oldMode) }
 
-        let hConsole = CreateFileA("CONIN$", GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0)
-        var dwOldMode: DWORD = 0
-        GetConsoleMode(hConsole, &dwOldMode)
-
-        let dwNewMode = dwOldMode & ~ENABLE_ECHO_INPUT
-        SetConsoleMode(hConsole, dwNewMode)
-        defer { SetConsoleMode(hConsole, dwOldMode) }
-
-        return try action()
+        return try await action()
         #else
         var origAttr = termios()
         tcgetattr(STDIN_FILENO, &origAttr)
