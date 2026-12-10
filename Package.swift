@@ -291,3 +291,21 @@ let package = Package(
     ]
 )
 
+// Opt-in: iOS 17+ debugging (CoreDevice tunnel, RSD, DDI, debugserver) through
+// swift-idevice, which wraps the Rust `idevice` crate. Off by default, so a
+// plain build is unchanged. `XTL_IDEVICE=1` uses a checkout next to this one;
+// `XTL_IDEVICE_PATH` points elsewhere. Code using it is `#if XTL_IDEVICE`
+// (not `canImport`, which also sees a module left in .build by an earlier build).
+if Context.environment["XTL_IDEVICE"] == "1" || Context.environment["XTL_IDEVICE_PATH"] != nil {
+    package.dependencies.append(.package(path: Context.environment["XTL_IDEVICE_PATH"] ?? "../swift-idevice"))
+    for target in package.targets where target.name == "XKit" {
+        target.dependencies.append(.product(
+            name: "Idevice",
+            package: "swift-idevice",
+            condition: .when(platforms: [.linux, .macOS, .windows])
+        ))
+        target.swiftSettings = (target.swiftSettings ?? []) + [
+            .define("XTL_IDEVICE", .when(platforms: [.linux, .macOS, .windows])),
+        ]
+    }
+}

@@ -24,8 +24,33 @@ struct LaunchCommand: AsyncParsableCommand {
         )
     ) var args: [String] = []
 
+    @Flag(
+        help: "Launch suspended and serve debugserver on 127.0.0.1 for lldb (iOS 17+, xtool built with XTL_IDEVICE=1)"
+    ) var debug = false
+
+    @Option(help: "The port for --debug (default: any free port)") var debugPort: UInt16?
+
     func run() async throws {
         let client = try await connectionOptions.client()
+
+        if CoreDeviceSession.isAvailable, client.connectionType == .usb {
+            // iOS 17+ launches through the CoreDevice tunnel; older devices have
+            // no tunnel and fall through to the lockdown debugserver below.
+            let session: CoreDeviceSession?
+            do {
+                session = try CoreDeviceSession(udid: client.udid)
+            } catch {
+                if debug { throw Console.Error("Could not open the CoreDevice tunnel: \(error)") }
+                session = nil
+            }
+            if let session {
+                try await launch(over: session)
+                return
+            }
+        }
+        if debug {
+            throw Console.Error("--debug needs an iOS 17+ device over USB and \(CoreDeviceSession.Unavailable())")
+        }
 
         let installProxy = try InstallationProxyClient(device: client.device, label: "xtool-inst")
         let executable: URL
@@ -45,5 +70,36 @@ struct LaunchCommand: AsyncParsableCommand {
             throw Console.Error("Launch failed (!qLaunchSuccess)")
         }
         try debugserver.send(command: "D", arguments: [])
+    }
+
+    private func launch(over session: CoreDeviceSession) async throws {
+        // Process control and debugserver come from the developer disk image.
+        if let sdk = try DarwinSDK.current(), sdk.iOSDeveloperDiskImageDirectory.dirExists {
+            if try session.mountDeveloperDiskImage(from: sdk.iOSDeveloperDiskImageDirectory) {
+                d.out.print("Mounted the developer disk image")
+            }
+        } else {
+            d.out.print("Note: the Darwin SDK has no developer disk image (rebuild it with `xtool sdk`)")
+        }
+
+        d.out.print("Launching \(bundleID)...")
+        let pid = try session.launch(bundleID: bundleID, arguments: args, suspended: debug)
+        guard debug else { return }
+
+        let port = try session.startDebugserverBridge(port: debugPort ?? 0)
+        // memory-module-load-level: without the device's shared cache on disk lldb reads every system
+        // library from device memory; `partial` skips what it can't use anyway (the in-memory symbol
+        // names are <redacted>) and took the first breakpoint from ~106 s to ~9 s on iOS 27.
+        d.out.print("""
+        Launched suspended, pid \(pid). In lldb (`target create <app binary>` first for symbols):
+          settings set target.memory-module-load-level partial
+          platform select remote-ios
+          process connect -p gdb-remote connect://127.0.0.1:\(port)
+          process attach -p \(pid)
+        Serving debugserver until interrupted (Ctrl-C).
+        """)
+        // The bridge lives as long as the session.
+        defer { withExtendedLifetime(session) {} }
+        while true { try await Task.sleep(for: .seconds(3600)) }
     }
 }
