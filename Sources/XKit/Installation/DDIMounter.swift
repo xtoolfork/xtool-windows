@@ -10,7 +10,7 @@
 
 import Foundation
 import SwiftyMobileDevice
-#if os(Linux)
+#if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 
@@ -128,7 +128,7 @@ public final class DDIMounter {
 
     public func mountIfNeeded(local: DDILoc, fetchRemote: () throws -> DDILoc) throws {
         #warning("we can't use CFSocketStream on Linux at all")
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         // maybe just tear all of this down and download first, then mount the ddi.
         fatalError("DDIMounter does not yet work on Linux")
         #else
