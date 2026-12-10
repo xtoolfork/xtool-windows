@@ -37,6 +37,38 @@ index e875718d..5b11ca10 100644
      }
  
      func relative(to path: Path) -> Path {
+diff --git a/Sources/XcodeProj/XCProj/Mapping/BuildFileAttributesMapping.swift b/Sources/XcodeProj/XCProj/Mapping/BuildFileAttributesMapping.swift
+index 618b6978..31eb20d6 100644
+--- a/Sources/XcodeProj/XCProj/Mapping/BuildFileAttributesMapping.swift
++++ b/Sources/XcodeProj/XCProj/Mapping/BuildFileAttributesMapping.swift
+@@ -27,10 +27,13 @@ enum BuildFileAttributesMapping {
+         // `Required` is the default linkage; Xcode sometimes writes it out explicitly, and the JSON
+         // schema only has `is-weak`, so the token is accepted on decode and dropped on encode.
+         static let required = "Required"
++        // `Project` is the default header visibility (neither public nor private); CocoaPods
++        // writes it out explicitly. Accepted on decode and dropped on encode, like `Required`.
++        static let project = "Project"
+ 
+         static let all: Set<String> = [
+             `public`, `private`, weak, codeSignOnCopy, removeHeadersOnCopy, client, server, noCodeGeneration,
+-            codegen, publicCodegen, privateCodegen, projectCodegen, required,
++            codegen, publicCodegen, privateCodegen, projectCodegen, required, project,
+         ]
+     }
+ 
+diff --git a/Sources/XcodeProj/XCProj/Mapping/FilePathMapping.swift b/Sources/XcodeProj/XCProj/Mapping/FilePathMapping.swift
+index 21ee72ba..745cc2be 100644
+--- a/Sources/XcodeProj/XCProj/Mapping/FilePathMapping.swift
++++ b/Sources/XcodeProj/XCProj/Mapping/FilePathMapping.swift
+@@ -27,7 +27,7 @@ extension XCSchema.FilePath {
+         // `FilePath` refuses a leading `/` or `~` unless the base is `.absolute`, and refuses an
+         // absolute path with any other base. Reconcile the two rather than throwing, because a
+         // `PBXFileElement` is free to hold that combination.
+-        let looksAbsolute = path.hasPrefix("/") || path.hasPrefix("~")
++        let looksAbsolute = XCSchema.FilePath.isAbsolute(path)
+         if looksAbsolute, base != .absolute {
+             return try XCSchema.FilePath(base: .absolute, path: path)
+         }
 diff --git a/Sources/XcodeProj/XCProj/Mapping/ValueMapping.swift b/Sources/XcodeProj/XCProj/Mapping/ValueMapping.swift
 index da9db589..afb7a708 100644
 --- a/Sources/XcodeProj/XCProj/Mapping/ValueMapping.swift

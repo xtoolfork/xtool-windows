@@ -43,6 +43,12 @@ struct CodesignTool: EmulatedTool {
             isDirectory: true,
         )
         let path = URL(fileURLWithPath: options.path, relativeTo: directory).standardizedFileURL
+        if Self.isStaticArchive(path) {
+            // A static framework (MACH_O_TYPE=staticlib, e.g. CocoaPods' Pods-<App> target) holds an `ar`
+            // archive, which rcodesign can't sign. It is linked into the app, never embedded, so its
+            // signature doesn't matter.
+            return
+        }
         let entitlements: Data?
         if let entitlementsPath = options.entitlements {
             let data = try Data(contentsOf: URL(fileURLWithPath: entitlementsPath, relativeTo: directory))
@@ -64,6 +70,21 @@ struct CodesignTool: EmulatedTool {
             deep: false,
             progress: { _ in }
         )
+    }
+
+    /// Whether `path`, or the executable of the bundle at `path`, is an `ar` archive (a static library).
+    private static func isStaticArchive(_ path: URL) -> Bool {
+        var binary = path
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            let info = NSDictionary(contentsOf: path.appending(path: "Info.plist"))
+                ?? NSDictionary(contentsOf: path.appending(path: "Resources/Info.plist"))
+            let name = info?["CFBundleExecutable"] as? String ?? path.deletingPathExtension().lastPathComponent
+            binary = path.appending(path: name)
+        }
+        guard let handle = try? FileHandle(forReadingFrom: binary) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 8)) == Data("!<arch>\n".utf8)
     }
 
     private struct Options: ParsableArguments {

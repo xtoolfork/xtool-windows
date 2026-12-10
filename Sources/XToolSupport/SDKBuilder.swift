@@ -79,7 +79,7 @@ struct SDKBuilder {
     let mode: Mode
 
     // bump this when the sdk builder logic changes
-    static let sdkEpoch = 7
+    static let sdkEpoch = 8
 
     // tag from https://github.com/xtool-org/darwin-tools-linux-llvm
     static let darwinToolsVersion = "1.2.0"
@@ -90,10 +90,17 @@ struct SDKBuilder {
     // at the SwiftBuild/llbuild level. but for some tools we need a physical path
     // on disk, which is where this comes in handy.
     // bump sdk epoch when this changes
-    static let toolsToEmulate = [
-        "strip",
-        "bitcode_strip",
-    ]
+    static var toolsToEmulate: [String] {
+        var tools = ["strip", "bitcode_strip"]
+        #if !os(macOS)
+        // Script phases (CocoaPods' embed scripts) run `codesign` and, on Windows, `rsync` by name.
+        tools.append("codesign")
+        #endif
+        #if os(Windows)
+        tools.append("rsync")
+        #endif
+        return tools
+    }
 
     static var currentSDKVersion: String {
         """
@@ -699,6 +706,8 @@ struct SDKEntry {
                     E("Library", [
                         E("Frameworks"),
                         E("PrivateFrameworks"),
+                        // XCTRunner.app: the host app of test bundles run on a device (`xtool test`)
+                        E("Xcode/Agents"),
                     ]),
                     E("usr/lib"),
                 ])

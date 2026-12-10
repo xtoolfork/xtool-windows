@@ -22,6 +22,9 @@ extension EmulatedTools: DependencyKey {
             DerqTool(),
         ]
         #endif
+        #if os(Windows)
+        tools.append(RsyncTool())
+        #endif
         return tools
     }())
 }

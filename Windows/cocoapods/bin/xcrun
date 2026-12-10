@@ -1,0 +1,52 @@
+#!/bin/bash
+# xcrun for pod scripts on Windows (e.g. React Native's glog configure): the subset they use,
+# answered from xtool's Darwin SDK.
+#   xcrun [-sdk NAME] -find TOOL        → path of TOOL (cc/clang/c++ → xtool-ios-cc)
+#   xcrun [-sdk NAME] --show-sdk-path   → the SDK
+#   xcrun [-sdk NAME] TOOL ARGS...      → run TOOL
+set -e
+sdk_root="${XTL_SDK_PATH:-$HOME/.config/xtool/darwin.xtoolsdk}"
+developer="$sdk_root/Xcode.app/Contents/Developer"
+sdk_name=iphoneos
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+find_tool() {
+  case "$1" in
+    cc|clang|c++|clang++|gcc|g++) echo "$here/xtool-ios-cc" ;;
+    *)
+      for dir in "$sdk_root/toolset/bin" "$(dirname "$(command -v clang)")"; do
+        for candidate in "$dir/$1" "$dir/$1.exe"; do
+          [ -x "$candidate" ] && { echo "$candidate"; return; }
+        done
+      done
+      echo "xcrun: unable to find utility \"$1\"" >&2; return 1 ;;
+  esac
+}
+
+sdk_path() {
+  case "$sdk_name" in
+    iphoneos*) echo "$developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk" ;;
+    *) echo "xcrun: SDK \"$sdk_name\" is not in xtool's Darwin SDK" >&2; return 1 ;;
+  esac
+}
+
+action=run
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -sdk|--sdk) sdk_name="$2"; shift 2 ;;
+    -find|--find|-f) action=find; shift ;;
+    --show-sdk-path) action=sdk-path; shift ;;
+    --show-sdk-platform-path) action=platform-path; shift ;;
+    -r|--run|-l|--log|-v|--verbose|-n|--no-cache|-k|--kill-cache) shift ;;
+    *) break ;;
+  esac
+done
+
+case "$action" in
+  find) find_tool "$1" ;;
+  sdk-path) sdk_path ;;
+  platform-path) echo "$developer/Platforms/iPhoneOS.platform" ;;
+  run)
+    [ $# -gt 0 ] || { echo "usage: xcrun [-sdk NAME] (-find TOOL | --show-sdk-path | TOOL ARGS...)" >&2; exit 64; }
+    tool="$(find_tool "$1")"; shift; exec "$tool" "$@" ;;
+esac

@@ -124,7 +124,7 @@ index 57ab5f1a..25f1a469 100644
              commandLine = ["/usr/bin/touch", "-c", input.absolutePath.str]
          }
 diff --git a/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift b/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift
-index fedc42f6..396c0d8c 100644
+index fedc42f6..c57378b4 100644
 --- a/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift
 +++ b/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift
 @@ -10,6 +10,7 @@
@@ -135,22 +135,36 @@ index fedc42f6..396c0d8c 100644
  import SWBUtil
  import SWBCore
  import SWBMacro
-@@ -187,7 +188,13 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
+@@ -108,8 +109,18 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
+         return node
+     }
+ 
++    /// The phase's object ID, for use in file names. Object IDs of generated PIFs may contain `:`
++    /// (e.g. `<target>::PHASE:0`), which Windows file names can't.
++    var fileNameObjectID: String {
++        #if os(Windows)
++        return String(shellScriptBuildPhase.originalObjectID.map { #"<>:"/\|?*"#.contains($0) ? "_" : $0 })
++        #else
++        return shellScriptBuildPhase.originalObjectID
++        #endif
++    }
++
+     func pathForResolvedFileList(_ scope: MacroEvaluationScope, prefix: String, fileList: Path) -> Path {
+-        return scope.evaluate(BuiltinMacros.TEMP_DIR).join("\(prefix)-\(shellScriptBuildPhase.originalObjectID)-\(fileList.basenameWithoutSuffix)-\(fileList.str.md5())-resolved.xcfilelist")
++        return scope.evaluate(BuiltinMacros.TEMP_DIR).join("\(prefix)-\(fileNameObjectID)-\(fileList.basenameWithoutSuffix)-\(fileList.str.md5())-resolved.xcfilelist")
+     }
+ 
+     // Resolve the script input and output paths.
+@@ -187,7 +198,7 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
          let shouldPrepareForIndexing = enabledIndexBuildArena && !disableScriptExecutionForIndexBuild && (!invalidOutputsForIndexBuild || forceScriptExecutionForIndexBuild)
  
          // Create a task to emit the script contents to a file.
 -        let scriptFilePath = scope.evaluate(BuiltinMacros.TEMP_DIR).join("Script-\(shellScriptBuildPhase.originalObjectID).sh")
-+        #if os(Windows)
-+        // Object IDs of generated PIFs may contain `:` (e.g. `<target>::PHASE:0`), which Windows file names can't.
-+        let scriptFileID = String(shellScriptBuildPhase.originalObjectID.map { #"<>:"/\|?*"#.contains($0) ? "_" : $0 })
-+        #else
-+        let scriptFileID = shellScriptBuildPhase.originalObjectID
-+        #endif
-+        let scriptFilePath = scope.evaluate(BuiltinMacros.TEMP_DIR).join("Script-\(scriptFileID).sh")
++        let scriptFilePath = scope.evaluate(BuiltinMacros.TEMP_DIR).join("Script-\(fileNameObjectID).sh")
          let scriptFileNode = context.createNode(scriptFilePath)
          await appendGeneratedTasks(&tasks) { delegate in
              let scriptContents = OutputByteStream()
-@@ -201,7 +208,13 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
+@@ -201,7 +212,13 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
          let ruleInfo = ["PhaseScriptExecution", shellScriptBuildPhase.name, scriptFilePath.str]
          // NOTE: We must escape the script path, as `/bin/sh -c` will reevaluate.
          let execDescription = "Run custom shell script '\(shellScriptBuildPhase.name)'"
@@ -164,7 +178,7 @@ index fedc42f6..396c0d8c 100644
  
          let isSandboxingEnabled: Bool
  
-@@ -321,3 +334,20 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
+@@ -321,3 +338,20 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
          context.shellScriptSpec.constructShellScriptTasks(cbc, delegate, ruleInfo: ruleInfo, commandLine: [executable] + arguments, environment: EnvironmentBindings(environment), workingDirectory: workingDirectory, inputs: [], outputs: [output], dependencyData: nil, execDescription: "Run external build tool", showEnvironment: target.passBuildSettingsInEnvironment, alwaysExecuteTask: true, enableSandboxing: context.shellScriptSpec.enableSandboxing)
      }
  }
@@ -185,6 +199,36 @@ index fedc42f6..396c0d8c 100644
 +    }()
 +}
 +#endif
+diff --git a/Sources/SWBTaskExecution/DynamicTaskSpecs/ClangModuleDependencyGraph.swift b/Sources/SWBTaskExecution/DynamicTaskSpecs/ClangModuleDependencyGraph.swift
+index 9dd46f54..176e77cc 100644
+--- a/Sources/SWBTaskExecution/DynamicTaskSpecs/ClangModuleDependencyGraph.swift
++++ b/Sources/SWBTaskExecution/DynamicTaskSpecs/ClangModuleDependencyGraph.swift
+@@ -288,7 +288,25 @@ package final class ClangModuleDependencyGraph {
+         // Because which scan task will be the first to discover a given module and write its scan to disk is unknown, we don't
+         // track these paths as outputs in the build system. As a result, we must create the parent directory here if needed.
+         try fs.createDirectory(path.dirname, recursive: true)
++        #if os(Windows)
++        // Scan tasks that discover the same module race to write the same file; on Windows replacing
++        // a file another task has open or is renaming fails (access denied). The loser's result is
++        // the same, so a file already there is fine; otherwise try again.
++        var attempt = 0
++        while true {
++            do {
++                try fs.write(path, contents: serializer.byteString, atomically: true)
++                return
++            } catch {
++                attempt += 1
++                if fs.exists(path) { return }
++                if attempt >= 5 { throw error }
++                Thread.sleep(forTimeInterval: 0.01 * Double(attempt))
++            }
++        }
++        #else
+         try fs.write(path, contents: serializer.byteString, atomically: true)
++        #endif
+     }
+ 
+     package struct ScanResult: Sendable {
 diff --git a/Sources/SWBUtil/Path.swift b/Sources/SWBUtil/Path.swift
 index d99183d4..16ec601f 100644
 --- a/Sources/SWBUtil/Path.swift

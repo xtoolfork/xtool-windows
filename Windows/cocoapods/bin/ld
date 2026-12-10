@@ -1,0 +1,5 @@
+#!/bin/bash
+# `ld` for configure scripts that look one up next to an iOS compiler (libtool's "ld used by
+# $CC"): the Mach-O linker from xtool's Darwin SDK.
+sdk_root="${XTL_SDK_PATH:-$HOME/.config/xtool/darwin.xtoolsdk}"
+exec "$sdk_root/toolset/bin/ld64.lld.exe" "$@"

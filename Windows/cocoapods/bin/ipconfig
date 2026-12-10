@@ -1,0 +1,14 @@
+#!/bin/sh
+# macOS `ipconfig getifaddr IFACE` for React Native's build script (the Mac's LAN address, which
+# the app on the iPhone uses to reach Metro). Windows has no en0..en8, so every interface name
+# answers with the IPv4 address of the adapter that has the default gateway. Anything else goes
+# to Windows' ipconfig.
+if [ "$1" = getifaddr ]; then
+  ip=$(powershell.exe -NoProfile -NonInteractive -Command \
+    "(Get-NetIPConfiguration | Where-Object { \$_.IPv4DefaultGateway -and \$_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1).IPv4Address.IPAddress" \
+    2>/dev/null | tr -d '\r')
+  [ -n "$ip" ] || exit 1
+  echo "$ip"
+  exit 0
+fi
+exec "${SYSTEMROOT:-C:/Windows}/System32/ipconfig.exe" "$@"

@@ -1,0 +1,15 @@
+#!/bin/bash
+# A C/C++ compiler for iOS on Windows, as `xcrun -find cc` gives on macOS: the Swift
+# toolchain's clang, with `-arch A` as `-target A-apple-ios<deployment target>` and linking
+# through ld64.lld from xtool's Darwin SDK.
+sdk_root="${XTL_SDK_PATH:-$HOME/.config/xtool/darwin.xtoolsdk}"
+export PATH="$sdk_root/toolset/bin:$PATH"
+min_ios="${IPHONEOS_DEPLOYMENT_TARGET:-15.1}"
+args=()
+arch=arm64
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-arch" ]; then arch="$2"; shift 2; continue; fi
+  args+=("$1"); shift
+done
+case "$(basename "$0")" in *++) driver=clang++ ;; *) driver=clang ;; esac
+exec "$driver" -target "$arch-apple-ios$min_ios" -fuse-ld=lld --ld-path="$sdk_root/toolset/bin/ld64.lld.exe" "${args[@]}"
