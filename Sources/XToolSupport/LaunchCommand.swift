@@ -32,7 +32,18 @@ struct LaunchCommand: AsyncParsableCommand {
 
     func run() async throws {
         let client = try await connectionOptions.client()
+        try await Self.launch(client: client, bundleID: bundleID, arguments: args, debug: debug, debugPort: debugPort)
+    }
 
+    /// Launches `bundleID` on the device; with `debug`, suspended, then serves debugserver on
+    /// 127.0.0.1 until cancelled. Shared by `xtool launch` and `xtool dev run --launch/--debug`.
+    static func launch(
+        client: ClientDevice,
+        bundleID: String,
+        arguments args: [String] = [],
+        debug: Bool = false,
+        debugPort: UInt16? = nil
+    ) async throws {
         if CoreDeviceSession.isAvailable, client.connectionType == .usb {
             // iOS 17+ launches through the CoreDevice tunnel; older devices have
             // no tunnel and fall through to the lockdown debugserver below.
@@ -44,7 +55,7 @@ struct LaunchCommand: AsyncParsableCommand {
                 session = nil
             }
             if let session {
-                try await launch(over: session)
+                try await launch(over: session, bundleID: bundleID, arguments: args, debug: debug, debugPort: debugPort)
                 return
             }
         }
@@ -72,7 +83,13 @@ struct LaunchCommand: AsyncParsableCommand {
         try debugserver.send(command: "D", arguments: [])
     }
 
-    private func launch(over session: CoreDeviceSession) async throws {
+    private static func launch(
+        over session: CoreDeviceSession,
+        bundleID: String,
+        arguments args: [String],
+        debug: Bool,
+        debugPort: UInt16?
+    ) async throws {
         // Process control and debugserver come from the developer disk image.
         if let sdk = try DarwinSDK.current(), sdk.iOSDeveloperDiskImageDirectory.dirExists {
             if try session.mountDeveloperDiskImage(from: sdk.iOSDeveloperDiskImageDirectory) {
@@ -90,14 +107,15 @@ struct LaunchCommand: AsyncParsableCommand {
         // memory-module-load-level: without the device's shared cache on disk lldb reads every system
         // library from device memory; `partial` skips what it can't use anyway (the in-memory symbol
         // names are <redacted>) and took the first breakpoint from ~106 s to ~9 s on iOS 27.
+        // The last line is what editors wait for before attaching (`xtool dev vscode`).
         d.out.print("""
         Launched suspended, pid \(pid). In lldb (`target create <app binary>` first for symbols):
           settings set target.memory-module-load-level partial
           platform select remote-ios
           process connect -p gdb-remote connect://127.0.0.1:\(port)
           process attach -p \(pid)
-        Serving debugserver until interrupted (Ctrl-C).
-        """)
+        Serving debugserver on port \(port) until interrupted (Ctrl-C).
+        """, flush: true)
         // The bridge lives as long as the session.
         defer { withExtendedLifetime(session) {} }
         while true { try await Task.sleep(for: .seconds(3600)) }
