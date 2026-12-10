@@ -258,24 +258,39 @@ public actor BuildCoordinator {
         return targets.map(\.id.value)
     }
 
-    /// Where each of `guids` puts its product.
-    func productURLs(of guids: [String]) async throws -> [URL] {
-        var urls: [URL] = []
+    /// What each of `guids` builds, and where under `xtool/` it goes: the product, and whatever its
+    /// Copy Files phases put next to it in the products directory (a static library's headers, which
+    /// Xcode's template copies to `include/$(PRODUCT_NAME)`; it can't be used without them).
+    func productOutputs(of guids: [String]) async throws -> [(source: URL, destination: String)] {
+        let targets = Dictionary(
+            description.pif.workspace.projects.flatMap(\.targets).compactMap { base -> (String, XPIF.Target)? in
+                guard case let .target(target) = base else { return nil }
+                return (target.id.value, target)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var outputs: [(source: URL, destination: String)] = []
         for guid in guids {
-            let name = try await sessionManager.session.evaluateMacroAsString(
-                "FULL_PRODUCT_NAME", level: .target(guid),
-                buildParameters: buildRequest.parameters,
-                overrides: nil,
-            )
-            let directory = try await sessionManager.session.evaluateMacroAsString(
-                "TARGET_BUILD_DIR", level: .target(guid),
-                buildParameters: buildRequest.parameters,
-                overrides: nil,
-            )
+            let name = try await evaluate("$(FULL_PRODUCT_NAME)", guid)
+            let directory = URL(filePath: try await evaluate("$(BUILT_PRODUCTS_DIR)", guid))
             guard !name.isEmpty else { continue }
-            urls.append(URL(filePath: directory).appending(path: name))
+            outputs.append((directory.appending(path: name), name))
+            for case let .copyFiles(phase) in targets[guid]?.buildPhases ?? []
+            where phase.destinationSubfolder == .builtProductsDir {
+                let subpath = try await evaluate(phase.destinationSubpath, guid).drop { $0 == "/" }
+                guard !subpath.isEmpty, !outputs.contains(where: { $0.destination == subpath }) else { continue }
+                outputs.append((directory.appending(path: String(subpath)), String(subpath)))
+            }
         }
-        return urls
+        return outputs
+    }
+
+    private func evaluate(_ expression: String, _ guid: String) async throws -> String {
+        try await sessionManager.session.evaluateMacroExpressionAsString(
+            expression, level: .target(guid),
+            buildParameters: buildRequest.parameters,
+            overrides: nil,
+        )
     }
 
     func mainBuildRequest() throws -> SWBBuildRequest {

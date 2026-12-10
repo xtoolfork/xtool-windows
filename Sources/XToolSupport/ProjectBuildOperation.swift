@@ -50,10 +50,13 @@ struct ProjectBuildOperation {
             // Only a framework or library: copy out what was built. There is no app to sign,
             // package, install or run, so stop here.
             if !verbose { printProgress(100, targetName: nil, message: "Build completed.\n") }
-            for product in try await buildCoordinator.productURLs(of: libraryTargets ?? [])
-            where FileManager.default.fileExists(atPath: product.path) {
-                let output = xtoolDir.appending(path: product.lastPathComponent)
-                try FileManager.default.atomicallyCopyItem(at: product, to: output, via: staging)
+            for (source, destination) in try await buildCoordinator.productOutputs(of: libraryTargets ?? [])
+            where FileManager.default.fileExists(atPath: source.path) {
+                let output = xtoolDir.appending(path: destination)
+                try FileManager.default.createDirectory(
+                    at: output.deletingLastPathComponent(), withIntermediateDirectories: true
+                )
+                try FileManager.default.atomicallyCopyItem(at: source, to: output, via: staging)
                 d.out.print("Wrote to \(output.path)")
             }
             d.out.print("No application target in the project: nothing to sign, install or run.")
