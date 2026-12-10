@@ -95,7 +95,14 @@ Runtime needs the vcpkg DLLs on PATH (`env.sh` adds `vcpkg/installed/x64-windows
    `ds teams|certificates|identifiers|devices|profiles` (all list correctly), `devices` (waits until the
    phone is reachable, then `raspi-wifi [usb]`), `dev build`, `dev build --sign`, `dev run` (PetNote,
    Ice Cubes). Not yet: `auth login|logout`, `ds anisette`, `sdk build|install|update|remove`, `new`,
-   `dev generate-xcode-project|build-server`, `install`, `launch`, `uninstall`, `setup`. Known suspects:
+   `install`, `launch`, `uninstall`, `setup`. Also checked: `new` (+ `dev build` of it, 12 s with the
+   shared SDK module cache), `dev generate-xcode-project`, `ds anisette`.
+   - `.bsp/xtool.json` launched the build server with `/usr/bin/env xtool`, which Windows lacks: now the
+     running xtool.exe's own path (`LSPConfig`, Windows); a stale file xtool generated is refreshed.
+   - **`dev build-server` does not answer on Windows** (open question): a `build/initialize` frame on a
+     piped stdin gets no reply in 2 min and nothing on stderr; from a file it exits at EOF without a
+     reply. Suspects: `DispatchInput` on a pipe HANDLE, or the `Pipe`s `BSPCommandTransport` bridges
+     into `JSONRPCConnection`. Needed for editor support (sourcekit-lsp). Known suspects:
    - `LSPConfig.swift`: `"/usr/bin/env", "xtool"` as the build-server argv;
    - `DarwinSDK.swift`: XDG / home paths for the SDK location;
    - `SDKBuilder`: Linux-only tools/paths when building the SDK; Windows-host linker (`ld64.lld.exe`, `llvm-lib`, see upstream PR #330);

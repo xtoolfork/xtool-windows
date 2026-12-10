@@ -10,10 +10,23 @@ enum LSPConfig {
             "version": "1.0",
             "bspVersion": "2.2.0",
             "languages": ["c", "cpp", "objective-c", "objective-cpp", "swift"],
-            "argv": ["/usr/bin/env", "xtool", "dev", "build-server"]
+            "argv": [\(bspLauncher), "dev", "build-server"]
         }
         """
     )
+
+    #if os(Windows)
+    // No /usr/bin/env, and sourcekit-lsp starts argv[0] as a path: name this xtool.exe itself.
+    private static var bspLauncher: String {
+        let path = (Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0]))
+            .path(percentEncoded: false)
+        // `/C:/...` from Foundation; JSON wants no backslashes, Windows takes `/`.
+        let trimmed = path.hasPrefix("/") && path.dropFirst().dropFirst().first == ":" ? String(path.dropFirst()) : path
+        return "\"\(trimmed.replacing("\\", with: "/"))\""
+    }
+    #else
+    private static var bspLauncher: String { #""/usr/bin/env", "xtool""# }
+    #endif
 
     static let legacyLSP: (String, String) = (
         ".sourcekit-lsp/config.json",
@@ -63,7 +76,17 @@ enum LSPConfig {
     ) async throws {
         let primaryURL = directory.appendingPathComponent(primary.0)
         if FileManager.default.fileExists(atPath: primaryURL.path) {
+            #if os(Windows)
+            // Ours, but pointing elsewhere (`/usr/bin/env`, or an xtool.exe since moved): refresh it.
+            // A file the user wrote stays.
+            guard primary.0 == bsp.0,
+                  let existing = try? String(contentsOf: primaryURL, encoding: .utf8),
+                  existing.contains(#""name": "xtool""#),
+                  existing.trimmingCharacters(in: .whitespacesAndNewlines) != primary.1
+            else { return }
+            #else
             return
+            #endif
         }
 
         try? FileManager.default.createDirectory(
