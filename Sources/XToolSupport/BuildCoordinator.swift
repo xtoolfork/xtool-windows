@@ -123,11 +123,17 @@ public actor BuildCoordinator {
         overrides["SUPPORTS_TEXT_BASED_API"] = "NO"
         // equivalent of our SwiftPM-era `toolset.json` config
         let bin = "\(bundle)/toolset/bin"
-        overrides["PBXCP_BITCODE_STRIP_TOOL[__destination_platform=YES]"] = "\(bin)/bitcode_strip"
+        #if os(Windows)
+        // spelled out: Windows only appends `.exe` to names without an extension, and `ld64.lld` has one
+        let exe = ".exe"
+        #else
+        let exe = ""
+        #endif
+        overrides["PBXCP_BITCODE_STRIP_TOOL[__destination_platform=YES]"] = "\(bin)/bitcode_strip\(exe)"
         overrides["ALTERNATE_LINKER[__destination_platform=YES]"] = "lld"
-        overrides["ALTERNATE_LINKER_PATH[__destination_platform=YES]"] = "\(bin)/ld64.lld"
-        overrides["AR[__destination_platform=YES]"] = "\(bin)/llvm-lib"
-        overrides["LIBTOOL[__destination_platform=YES]"] = "\(bin)/llvm-lib"
+        overrides["ALTERNATE_LINKER_PATH[__destination_platform=YES]"] = "\(bin)/ld64.lld\(exe)"
+        overrides["AR[__destination_platform=YES]"] = "\(bin)/llvm-lib\(exe)"
+        overrides["LIBTOOL[__destination_platform=YES]"] = "\(bin)/llvm-lib\(exe)"
         let developerDir = sessionManager.darwinSDK.developerDirectory.path
         let swiftResourceDir = "\(developerDir)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift"
         overrides["SWIFT_RESOURCE_DIR[__destination_platform=YES]"] = swiftResourceDir
@@ -143,9 +149,18 @@ public actor BuildCoordinator {
         // Also explicitly enable cross-import-overlays: they're on by default in Apple Swift
         // but off by default in OSS Swift.
         targetSwiftFlags += " " + """
-        -external-plugin-path "\(bundle)/toolset/plugins#\(bundle)/toolset/bin/OpenAppleMacrosServer" \
+        -external-plugin-path "\(bundle)/toolset/plugins#\(bundle)/toolset/bin/OpenAppleMacrosServer\(exe)" \
         -Xfrontend -enable-cross-import-overlays
         """
+        #if os(Windows)
+        // The Windows toolchain is built with assertions, which include a self-check that every debug-info
+        // type round-trips through its mangled name; it aborts on valid code (e.g. Mantis: a boxed CGFloat
+        // in a closure, IRGenDebugInfo getMangledName). The compiler's own advice is to turn the check off.
+        // Same for checking the TBD against the IR ("symbol … is in generated IR file, but not in TBD file",
+        // dynamic-replacement symbols of property wrappers): text-based stubs are off anyway
+        // (SUPPORTS_TEXT_BASED_API=NO above).
+        targetSwiftFlags += " -Xfrontend -disable-round-trip-debug-types -Xfrontend -validate-tbd-against-ir=none"
+        #endif
         #endif
 
         overrides["OTHER_LDFLAGS[__destination_platform=YES]"] = targetLinkerFlags

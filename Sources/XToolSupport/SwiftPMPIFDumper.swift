@@ -18,13 +18,20 @@ struct SwiftPMPIFDumper: DependencyKey, Sendable {
         }
         arguments += ["dump-pif", "--experimental-build-dylibs-as-frameworks"]
 
+        #if os(Windows)
+        // No xcrun here, and the Windows toolchain finds its own standard library
+        // (to compile the manifest) through SDKROOT, i.e. Windows.sdk.
+        let environment: Environment = .inherit
+        #else
+        let environment: Environment = .inherit.updating([
+            // xcrun passes an SDKROOT that messes with our sdk configuration
+            "SDKROOT": nil,
+        ])
+        #endif
         let pif = try await Subprocess.run(
             .path(d.toolchain.swiftTool),
             arguments: Arguments(arguments),
-            environment: .inherit.updating([
-                // xcrun passes an SDKROOT that messes with our sdk configuration
-                "SDKROOT": nil,
-            ]),
+            environment: environment,
             platformOptions: .withGracefulShutDown,
             input: .none,
             output: .data(limit: .max),

@@ -5,6 +5,16 @@ import SwiftBuild
 import Foundation
 import Dependencies
 
+#if os(Windows)
+/// setenv(3) for Windows: _putenv_s sets both the C runtime's environment and
+/// the process's (which child processes inherit).
+@discardableResult
+private func setenv(_ name: String, _ value: String, _ overwrite: Int32) -> Int32 {
+    if overwrite == 0, ProcessInfo.processInfo.environment[name] != nil { return 0 }
+    return _putenv_s(name, value) == 0 ? 0 : -1
+}
+#endif
+
 actor BuildSessionManager {
     let service: SWBBuildService
     let session: SWBBuildServiceSession
@@ -24,7 +34,25 @@ actor BuildSessionManager {
         // swb looks here for tools first...
         setenv("__XCODE_BUILT_PRODUCTS_DIR_PATHS", toolsetPath, 1)
         // ...but also provide PATH as a fallback for nested tool invocations
+        #if os(Windows)
+        // `Path` on Windows; environment names are case-insensitive there, and the separator is `;`.
+        let currentPath = ProcessInfo.processInfo.environment.first { $0.key.uppercased() == "PATH" }?.value
+        setenv("PATH", "\(toolsetPath);\(currentPath ?? "")", 1)
+        #else
         setenv("PATH", "\(toolsetPath):\(ProcessInfo.processInfo.environment["PATH"] ?? "")", 1)
+        #endif
+        #if os(Windows)
+        // MSYS shells (Git Bash) pass SYSTEMROOT upper-cased. swb adds "SystemRoot" to tool
+        // environments and later folds both into a case-sensitive [String: String], then into
+        // a case-insensitive TSC environment block, which traps on the duplicate. Use
+        // Windows' own spelling (names are case-insensitive, so unset it first).
+        if let (name, value) = ProcessInfo.processInfo.environment.first(where: {
+            $0.key.uppercased() == "SYSTEMROOT"
+        }), name != "SystemRoot" {
+            _ = _putenv_s(name, "")
+            setenv("SystemRoot", value, 1)
+        }
+        #endif
         setenv("XCODE_EXTRA_PLATFORM_FOLDERS", "\(darwinSDK.developerDirectory.path)/Platforms", 1)
         if let executablePath = Bundle.main.executablePath {
             setenv("XTL_LOOPBACK_PATH", executablePath, 1)
@@ -47,9 +75,19 @@ actor BuildSessionManager {
             environment: nil,
         )
         #else
+        #if os(Windows)
+        // On Windows swb takes the install root holding `Toolchains\<version>`
+        // and `Platforms\<version>` (as its own fallback, %LOCALAPPDATA%\Programs\Swift).
+        var swiftToolchainPath = try await d.toolchain.toolchainRoot
+        if swiftToolchainPath.removingLastComponent().lastComponent?.string == "Toolchains" {
+            swiftToolchainPath = swiftToolchainPath.removingLastComponent().removingLastComponent()
+        }
+        #else
+        let swiftToolchainPath = try await d.toolchain.toolchainRoot
+        #endif
         let (result, diagnostics) = await service.createSession(
             name: "xtool",
-            swiftToolchainPath: try await d.toolchain.toolchainRoot.string,
+            swiftToolchainPath: swiftToolchainPath.string,
             resourceSearchPaths: [],
             cachePath: nil,
             inferiorProductsPath: nil,
