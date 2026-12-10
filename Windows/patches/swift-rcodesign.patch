@@ -1,0 +1,68 @@
+diff --git a/Package.swift b/Package.swift
+index 6b60318..9e81b4a 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -2,6 +2,21 @@
+ 
+ import PackageDescription
+ 
++#if os(Windows)
++// Built locally: `cargo build --release --target x86_64-pc-windows-msvc`, merged
++// with the windows-targets import libraries into one archive.
++let rcodesignBinary: Target = .binaryTarget(
++    name: "RCodesignBinary",
++    path: "out/RCodesignBinary.artifactbundle"
++)
++#else
++let rcodesignBinary: Target = .binaryTarget(
++    name: "RCodesignBinary",
++    url: "https://github.com/xtool-org/swift-rcodesign/releases/download/source-0.2.0/RCodesignBinary.artifactbundle.zip",
++    checksum: "78735ce9e52740a67f1fffc8aa48c97578824fb87cc4a76ca1fc59d9197197e2"
++)
++#endif
++
+ let package = Package(
+     name: "swift-rcodesign",
+     platforms: [.macOS(.v11), .iOS(.v15)],
+@@ -20,14 +35,19 @@ let package = Package(
+                 .linkedLibrary("pthread", .when(platforms: [.linux])),
+                 .linkedLibrary("m", .when(platforms: [.linux])),
+                 .linkedLibrary("rt", .when(platforms: [.linux])),
+-                .linkedLibrary("util", .when(platforms: [.linux]))
++                .linkedLibrary("util", .when(platforms: [.linux])),
++                // What the Rust staticlib needs on Windows (`--print native-static-libs`).
++                .linkedLibrary("bcrypt", .when(platforms: [.windows])),
++                .linkedLibrary("advapi32", .when(platforms: [.windows])),
++                .linkedLibrary("ntdll", .when(platforms: [.windows])),
++                .linkedLibrary("userenv", .when(platforms: [.windows])),
++                .linkedLibrary("ws2_32", .when(platforms: [.windows])),
++                .linkedLibrary("dbghelp", .when(platforms: [.windows])),
++                .linkedLibrary("legacy_stdio_definitions", .when(platforms: [.windows]))
+             ]
+         ),
+-        .binaryTarget(
+-            name: "RCodesignBinary",
+-            url: "https://github.com/xtool-org/swift-rcodesign/releases/download/source-0.2.0/RCodesignBinary.artifactbundle.zip",
+-            checksum: "78735ce9e52740a67f1fffc8aa48c97578824fb87cc4a76ca1fc59d9197197e2"
+-        ),
++        rcodesignBinary,
+         .testTarget(name: "RCodesignTests", dependencies: ["RCodesign"])
+     ]
+ )
++
+diff --git a/src/lib.rs b/src/lib.rs
+index d8642a9..56be8e9 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -152,6 +152,11 @@ fn entitlement_scope(path: &str) -> Result<SettingsScope> {
+             "entitlements path must be a normalized relative bundle path: {path}"
+         ));
+     }
++    // apple-bundles names nested bundles by their file-system relative path, which on Windows is
++    // `PlugIns\Widget.appex`; a scope spelled with `/` never matched, so extensions kept the
++    // entitlements they were built with instead of their profile's.
++    #[cfg(windows)]
++    let path = &path.replace('/', "\\");
+     Ok(SettingsScope::Path(path.to_owned()))
+ }
+ 

@@ -1,0 +1,460 @@
+diff --git a/Package.swift b/Package.swift
+index c242431c..320dab9a 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -120,7 +120,11 @@ let package = Package(
+             ],
+             exclude: includePrivacyManifest ? [] : ["PrivacyInfo.xcprivacy"],
+             resources: includePrivacyManifest ? [.copy("PrivacyInfo.xcprivacy")] : [],
+-            swiftSettings: strictConcurrencySettings
++            swiftSettings: strictConcurrencySettings,
++            linkerSettings: [
++                // The Windows trust store (CertOpenSystemStoreW).
++                .linkedLibrary("crypt32", .when(platforms: [.windows]))
++            ]
+         ),
+         .executableTarget(
+             name: "NIOTLSServer",
+diff --git a/Sources/CNIOBoringSSL/crypto/thread_win.cc b/Sources/CNIOBoringSSL/crypto/thread_win.cc
+index 855b1b00..8d346381 100644
+--- a/Sources/CNIOBoringSSL/crypto/thread_win.cc
++++ b/Sources/CNIOBoringSSL/crypto/thread_win.cc
+@@ -119,6 +119,9 @@ static void NTAPI thread_local_destructor(PVOID module, DWORD reason,
+ // optimization from discarding the variable.
+ //
+ // Note, in the prefixed build, |p_thread_callback_boringssl| may be a macro.
++// The prefix list is generated where this Windows-only symbol doesn't exist,
++// so it is prefixed here: another BoringSSL (swift-crypto's) defines it too.
++#define p_thread_callback_boringssl CNIOBoringSSL_p_thread_callback_boringssl
+ #define STRINGIFY(x) #x
+ #define EXPAND_AND_STRINGIFY(x) STRINGIFY(x)
+ #ifdef _WIN64
+diff --git a/Sources/CNIOBoringSSL/include/CNIOBoringSSL_target.h b/Sources/CNIOBoringSSL/include/CNIOBoringSSL_target.h
+index 77f8ac93..303f4674 100644
+--- a/Sources/CNIOBoringSSL/include/CNIOBoringSSL_target.h
++++ b/Sources/CNIOBoringSSL/include/CNIOBoringSSL_target.h
+@@ -219,6 +219,12 @@
+ #define OPENSSL_ASM_INCOMPATIBLE
+ #endif
+ 
++// No x86-64 assembly for Windows (COFF/NASM) is vendored here, only the ELF
++// and Mach-O files: use the C implementations there.
++#if defined(OPENSSL_WINDOWS) && defined(OPENSSL_X86_64)
++#define OPENSSL_ASM_INCOMPATIBLE
++#endif
++
+ #if defined(OPENSSL_ASM_INCOMPATIBLE)
+ #undef OPENSSL_ASM_INCOMPATIBLE
+ #if !defined(OPENSSL_NO_ASM)
+diff --git a/Sources/NIOSSL/ByteBufferBIO.swift b/Sources/NIOSSL/ByteBufferBIO.swift
+index 0f82413d..d4aa23ea 100644
+--- a/Sources/NIOSSL/ByteBufferBIO.swift
++++ b/Sources/NIOSSL/ByteBufferBIO.swift
+@@ -23,6 +23,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Bionic)
+ import Bionic
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+diff --git a/Sources/NIOSSL/IdentityVerification.swift b/Sources/NIOSSL/IdentityVerification.swift
+index f2b2d8ce..79811893 100644
+--- a/Sources/NIOSSL/IdentityVerification.swift
++++ b/Sources/NIOSSL/IdentityVerification.swift
+@@ -23,6 +23,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Android)
+ import Android
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+diff --git a/Sources/NIOSSL/NIOSSLClientHandler.swift b/Sources/NIOSSL/NIOSSLClientHandler.swift
+index f4d0a363..a628a3a5 100644
+--- a/Sources/NIOSSL/NIOSSLClientHandler.swift
++++ b/Sources/NIOSSL/NIOSSLClientHandler.swift
+@@ -22,6 +22,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Android)
+ import Android
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+diff --git a/Sources/NIOSSL/PosixPort.swift b/Sources/NIOSSL/PosixPort.swift
+index d8d7c2f0..d3824ac1 100644
+--- a/Sources/NIOSSL/PosixPort.swift
++++ b/Sources/NIOSSL/PosixPort.swift
+@@ -30,6 +30,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Android)
+ import Android
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+@@ -41,12 +44,23 @@ internal typealias FILEPointer = UnsafeMutablePointer<FILE>
+ #endif
+ 
+ private let sysFopen = fopen
++private let sysFclose = fclose
++#if os(Windows)
++// Windows: VirtualLock/VirtualUnlock lock pages in memory as mlock/munlock do.
++// stat, lstat and readlink have no use here (see FileSystemObject).
++private let sysMlock = { @Sendable (addr: UnsafeRawPointer, len: Int) -> CInt in
++    VirtualLock(UnsafeMutableRawPointer(mutating: addr), SIZE_T(len)) ? 0 : -1
++}
++private let sysMunlock = { @Sendable (addr: UnsafeRawPointer, len: Int) -> CInt in
++    VirtualUnlock(UnsafeMutableRawPointer(mutating: addr), SIZE_T(len)) ? 0 : -1
++}
++#else
+ private let sysMlock = mlock
+ private let sysMunlock = munlock
+-private let sysFclose = fclose
+ private let sysStat = { @Sendable in stat($0, $1) }
+ private let sysLstat = lstat
+ private let sysReadlink = readlink
++#endif
+ 
+ // MARK:- Copied code from SwiftNIO
+ private func isUnacceptableErrno(_ code: CInt) -> Bool {
+@@ -113,6 +127,7 @@ internal enum Posix {
+         }
+     }
+ 
++    #if !os(Windows)
+     @inline(never)
+     internal static func readlink(
+         path: UnsafePointer<Int8>,
+@@ -140,9 +155,11 @@ internal enum Posix {
+         }
+     }
+ 
++    #endif
++
+     @inline(never)
+     @discardableResult
+-    internal static func mlock(addr: UnsafeRawPointer, len: size_t) throws -> CInt {
++    internal static func mlock(addr: UnsafeRawPointer, len: Int) throws -> CInt {
+         try wrapSyscall {
+             sysMlock(addr, len)
+         }
+@@ -150,7 +167,7 @@ internal enum Posix {
+ 
+     @inline(never)
+     @discardableResult
+-    internal static func munlock(addr: UnsafeRawPointer, len: size_t) throws -> CInt {
++    internal static func munlock(addr: UnsafeRawPointer, len: Int) throws -> CInt {
+         try wrapSyscall {
+             sysMunlock(addr, len)
+         }
+diff --git a/Sources/NIOSSL/SSLCallbacks.swift b/Sources/NIOSSL/SSLCallbacks.swift
+index 5dc10a81..a7a5d4ee 100644
+--- a/Sources/NIOSSL/SSLCallbacks.swift
++++ b/Sources/NIOSSL/SSLCallbacks.swift
+@@ -23,6 +23,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Bionic)
+ import Bionic
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+diff --git a/Sources/NIOSSL/SSLCertificate.swift b/Sources/NIOSSL/SSLCertificate.swift
+index e64c6f32..f0ddde28 100644
+--- a/Sources/NIOSSL/SSLCertificate.swift
++++ b/Sources/NIOSSL/SSLCertificate.swift
+@@ -24,6 +24,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Bionic)
+ import Bionic
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+@@ -427,7 +430,7 @@ extension NIOSSLCertificate {
+         var dataPtr: UnsafeMutablePointer<CChar>? = nil
+         let length = CNIOBoringSSL_BIO_get_mem_data(bio, &dataPtr)
+ 
+-        guard let bytes = dataPtr.map({ UnsafeRawBufferPointer(start: $0, count: length) }) else {
++        guard let bytes = dataPtr.map({ UnsafeRawBufferPointer(start: $0, count: Int(length)) }) else {
+             fatalError("Failed to map bytes from a certificate")
+         }
+ 
+diff --git a/Sources/NIOSSL/SSLContext.swift b/Sources/NIOSSL/SSLContext.swift
+index c147fba9..33c9afcd 100644
+--- a/Sources/NIOSSL/SSLContext.swift
++++ b/Sources/NIOSSL/SSLContext.swift
+@@ -24,6 +24,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Android)
+ import Android
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+@@ -57,6 +60,13 @@ internal enum FileSystemObject {
+     case file
+ 
+     static internal func pathType(path: String) -> FileSystemObject? {
++        #if os(Windows)
++        let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
++        guard attributes != INVALID_FILE_ATTRIBUTES else {
++            return nil
++        }
++        return attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 ? .directory : .file
++        #else
+         var statObj = stat()
+         do {
+             try Posix.stat(path: path, buf: &statObj)
+@@ -69,6 +79,7 @@ internal enum FileSystemObject {
+         #else
+         return (statObj.st_mode & S_IFDIR) != 0 ? .directory : .file
+         #endif
++        #endif
+     }
+ }
+ 
+@@ -762,6 +773,9 @@ extension NIOSSLContext {
+             let errorStack = BoringSSLError.buildErrorStack()
+             throw BoringSSLError.unknownError(errorStack)
+         }
++        #elseif os(Windows)
++        // The Windows trust store: every certificate in the system ROOT store.
++        try loadWindowsSystemRoots(into: CNIOBoringSSL_SSL_CTX_get_cert_store(context)!)
+         #endif
+     }
+ 
+@@ -817,6 +831,13 @@ extension NIOSSLContext {
+         else { return false }
+ 
+         // Check if the element is a symlink. If it is not, return false.
++        #if os(Windows)
++        let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
++        guard attributes != INVALID_FILE_ATTRIBUTES else {
++            throw IOError(errnoCode: ENOENT, reason: "lstat")
++        }
++        if attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 { return false }
++        #else
+         var buffer = stat()
+         let _ = try Posix.lstat(path: path, buf: &buffer)
+         // Check the mode to make sure this is a symlink
+@@ -825,6 +846,7 @@ extension NIOSSLContext {
+         #else
+         if (buffer.st_mode & S_IFMT) != S_IFLNK { return false }
+         #endif
++        #endif
+ 
+         // Return true at this point because the file format is considered to be in rehash format and a symlink.
+         // Rehash format being "%08x.%s%d" with an empty infix, or HHHHHHHH.D where D is one or
+@@ -942,6 +964,54 @@ extension Optional where Wrapped == String {
+     }
+ }
+ 
++#if os(Windows)
++// readdir's equivalent: FindFirstFileW/FindNextFileW over `path*`, every entry
++// (with "." and ".."), as `path + name`.
++internal class DirectoryContents: Sequence, IteratorProtocol {
++
++    typealias Element = String
++    let path: String
++    private var handle: HANDLE?
++    private var data = WIN32_FIND_DATAW()
++    private var pending: Bool
++
++    init(path: String) {
++        self.path = path
++        var first = WIN32_FIND_DATAW()
++        let found = (path + "*").withCString(encodedAs: UTF16.self) { FindFirstFileW($0, &first) }
++        self.data = first
++        if let found, found != INVALID_HANDLE_VALUE {
++            self.handle = found
++            self.pending = true
++        } else {
++            self.handle = nil
++            self.pending = false
++        }
++    }
++
++    func next() -> String? {
++        guard let handle = self.handle else {
++            return nil
++        }
++        if !self.pending {
++            guard FindNextFileW(handle, &self.data) else {
++                return nil
++            }
++        }
++        self.pending = false
++        let name = withUnsafeBytes(of: &self.data.cFileName) { bytes in
++            String(decodingCString: bytes.baseAddress!.assumingMemoryBound(to: UInt16.self), as: UTF16.self)
++        }
++        return self.path + name
++    }
++
++    deinit {
++        if let handle {
++            FindClose(handle)
++        }
++    }
++}
++#else
+ internal class DirectoryContents: Sequence, IteratorProtocol {
+ 
+     typealias Element = String
+@@ -976,6 +1046,7 @@ internal class DirectoryContents: Sequence, IteratorProtocol {
+         closedir(dir)
+     }
+ }
++#endif
+ 
+ // Used as part of the `_isRehashFormat` format to determine whether the filename is a hexadecimal
+ // filename and whether its extension is a decimal digit.
+diff --git a/Sources/NIOSSL/SSLPKCS12Bundle.swift b/Sources/NIOSSL/SSLPKCS12Bundle.swift
+index ff8c1b32..47f2dfb3 100644
+--- a/Sources/NIOSSL/SSLPKCS12Bundle.swift
++++ b/Sources/NIOSSL/SSLPKCS12Bundle.swift
+@@ -245,7 +245,7 @@ extension NIOSSLPKCS12Bundle {
+ 
+         var dataPtr: UnsafeMutablePointer<CChar>? = nil
+         let length = CNIOBoringSSL_BIO_get_mem_data(bio, &dataPtr)
+-        guard let bytes = dataPtr.map({ UnsafeMutableRawBufferPointer(start: $0, count: length) }) else {
++        guard let bytes = dataPtr.map({ UnsafeMutableRawBufferPointer(start: $0, count: Int(length)) }) else {
+             fatalError("Failed to get bytes from private key")
+         }
+ 
+diff --git a/Sources/NIOSSL/SSLPrivateKey.swift b/Sources/NIOSSL/SSLPrivateKey.swift
+index a959943e..c397e4d6 100644
+--- a/Sources/NIOSSL/SSLPrivateKey.swift
++++ b/Sources/NIOSSL/SSLPrivateKey.swift
+@@ -382,7 +382,7 @@ extension NIOSSLPrivateKey {
+         var dataPtr: UnsafeMutablePointer<CChar>? = nil
+         let length = CNIOBoringSSL_BIO_get_mem_data(bio, &dataPtr)
+ 
+-        guard let bytes = dataPtr.map({ UnsafeRawBufferPointer(start: $0, count: length) }) else {
++        guard let bytes = dataPtr.map({ UnsafeRawBufferPointer(start: $0, count: Int(length)) }) else {
+             fatalError("Failed to map bytes from a private key")
+         }
+ 
+diff --git a/Sources/NIOSSL/SSLPublicKey.swift b/Sources/NIOSSL/SSLPublicKey.swift
+index 86f749ce..f1dae0c1 100644
+--- a/Sources/NIOSSL/SSLPublicKey.swift
++++ b/Sources/NIOSSL/SSLPublicKey.swift
+@@ -76,7 +76,7 @@ extension NIOSSLPublicKey {
+         var dataPtr: UnsafeMutablePointer<CChar>? = nil
+         let length = CNIOBoringSSL_BIO_get_mem_data(bio, &dataPtr)
+ 
+-        guard let bytes = dataPtr.map({ UnsafeMutableRawBufferPointer(start: $0, count: length) }) else {
++        guard let bytes = dataPtr.map({ UnsafeMutableRawBufferPointer(start: $0, count: Int(length)) }) else {
+             fatalError("Failed to map bytes from a public key")
+         }
+ 
+diff --git a/Sources/NIOSSL/SubjectAlternativeName.swift b/Sources/NIOSSL/SubjectAlternativeName.swift
+index 7f7828da..5815993c 100644
+--- a/Sources/NIOSSL/SubjectAlternativeName.swift
++++ b/Sources/NIOSSL/SubjectAlternativeName.swift
+@@ -24,6 +24,9 @@ import Musl
+ import Glibc
+ #elseif canImport(Android)
+ import Android
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported os")
+ #endif
+@@ -223,7 +226,12 @@ extension _SubjectAlternativeName.IPAddress: CustomStringConvertible {
+         var address = address
+         var dest: [CChar] = Array(repeating: 0, count: Self.ipv4AddressLength)
+         dest.withUnsafeMutableBufferPointer { pointer in
++            #if os(Windows)
++            // Windows takes the buffer size as size_t.
++            let result = inet_ntop(AF_INET, &address, pointer.baseAddress!, pointer.count)
++            #else
+             let result = inet_ntop(AF_INET, &address, pointer.baseAddress!, socklen_t(pointer.count))
++            #endif
+             precondition(
+                 result != nil,
+                 "The IP address was invalid. This should never happen as we're within the IP address struct."
+@@ -236,7 +244,12 @@ extension _SubjectAlternativeName.IPAddress: CustomStringConvertible {
+         var address = address
+         var dest: [CChar] = Array(repeating: 0, count: Self.ipv6AddressLength)
+         dest.withUnsafeMutableBufferPointer { pointer in
++            #if os(Windows)
++            // Windows takes the buffer size as size_t.
++            let result = inet_ntop(AF_INET6, &address, pointer.baseAddress!, pointer.count)
++            #else
+             let result = inet_ntop(AF_INET6, &address, pointer.baseAddress!, socklen_t(pointer.count))
++            #endif
+             precondition(
+                 result != nil,
+                 "The IP address was invalid. This should never happen as we're within the IP address struct."
+diff --git a/Sources/NIOSSL/WindowsCABundle.swift b/Sources/NIOSSL/WindowsCABundle.swift
+new file mode 100644
+index 00000000..db150cbb
+--- /dev/null
++++ b/Sources/NIOSSL/WindowsCABundle.swift
+@@ -0,0 +1,48 @@
++//===----------------------------------------------------------------------===//
++//
++// This source file is part of the SwiftNIO open source project
++//
++// Copyright (c) 2026 Apple Inc. and the SwiftNIO project authors
++// Licensed under Apache License v2.0
++//
++// See LICENSE.txt for license information
++// See CONTRIBUTORS.txt for the list of SwiftNIO project authors
++//
++// SPDX-License-Identifier: Apache-2.0
++//
++//===----------------------------------------------------------------------===//
++
++#if os(Windows)
++@_implementationOnly import CNIOBoringSSL
++import WinSDK
++
++/// Adds the certificates of the Windows system ROOT store (the local machine's
++/// and the current user's trusted roots) to `store`: the platform trust on
++/// Windows, as the CA bundle files are on Linux.
++internal func loadWindowsSystemRoots(into store: OpaquePointer) throws {
++    guard let systemStore = "ROOT".withCString(encodedAs: UTF16.self, { CertOpenSystemStoreW(0, $0) }) else {
++        throw NIOSSLError.failedToLoadCertificate
++    }
++    defer { CertCloseStore(systemStore, 0) }
++
++    var added = 0
++    var context = CertEnumCertificatesInStore(systemStore, nil)
++    while let certificate = context {
++        var bytes = UnsafePointer<UInt8>(certificate.pointee.pbCertEncoded)
++        let length = Int(certificate.pointee.cbCertEncoded)
++        if let x509 = CNIOBoringSSL_d2i_X509(nil, &bytes, CLong(length)) {
++            // A certificate already present (in both stores) is not an error.
++            if CNIOBoringSSL_X509_STORE_add_cert(store, x509) == 1 {
++                added += 1
++            }
++            CNIOBoringSSL_X509_free(x509)
++        }
++        context = CertEnumCertificatesInStore(systemStore, certificate)
++    }
++    CNIOBoringSSL_ERR_clear_error()
++
++    if added == 0 {
++        throw NIOSSLError.failedToLoadCertificate
++    }
++}
++#endif

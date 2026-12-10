@@ -1,0 +1,35 @@
+diff --git a/include/llbuild/Basic/POSIXEnvironment.h b/include/llbuild/Basic/POSIXEnvironment.h
+index b4e90636..22530d9d 100644
+--- a/include/llbuild/Basic/POSIXEnvironment.h
++++ b/include/llbuild/Basic/POSIXEnvironment.h
+@@ -41,6 +41,8 @@ class POSIXEnvironment {
+   /// The actual environment, this is only populated once frozen.
+ #if defined(_WIN32)
+   std::vector<wchar_t> env;
++  /// The UTF-8 entries for getEnvp(), which the process execution hook uses.
++  std::vector<const char*> utf8Env;
+ #else
+   std::vector<const char*> env;
+ #endif
+@@ -98,6 +100,21 @@ public:
+     std::copy(env.begin(), env.end(), envData.get());
+     return envData;
+   };
++
++  /// Get a POSIX style (UTF-8, `KEY=value`, null-terminated) environment
++  /// pointer, as on other platforms.
++  ///
++  /// This pointer is only valid for the lifetime of the environment itself.
++  const char* const* getEnvp() {
++    isFrozen = true;
++
++    utf8Env.clear();
++    for (const auto& entry : envStorage) {
++      utf8Env.emplace_back(entry.c_str());
++    }
++    utf8Env.emplace_back(nullptr);
++    return utf8Env.data();
++  }
+ #else
+   /// Get a POSIX style envirnonment pointer.
+   ///

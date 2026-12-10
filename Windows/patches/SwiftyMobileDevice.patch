@@ -1,0 +1,194 @@
+diff --git a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/AFCClient.swift b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/AFCClient.swift
+index e65fe5f..39b290d 100644
+--- a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/AFCClient.swift
++++ b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/AFCClient.swift
+@@ -247,7 +247,7 @@ public final class AFCClient: LockdownService {
+     }
+ 
+     public func contentsOfDirectory(at url: URL) throws -> [String] {
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.getNullTerminatedArray(
+                 parseFn: { afc_read_directory(raw, path, &$0) },
+                 freeFn: { afc_dictionary_free($0) }
+@@ -256,7 +256,7 @@ public final class AFCClient: LockdownService {
+     }
+ 
+     public func fileInfo(for url: URL) throws -> [String: String] {
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.getDictionary(
+                 parseFn: { afc_get_file_info(raw, path, &$0) },
+                 freeFn: { afc_dictionary_free($0) }
+@@ -277,7 +277,7 @@ public final class AFCClient: LockdownService {
+ 
+     public func open(_ url: URL, mode: File.Mode) throws -> File {
+         var handle: UInt64 = 0
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.check(afc_file_open(raw, path, mode.raw, &handle))
+         }
+         guard let file = File(client: self, handle: handle)
+@@ -286,46 +286,46 @@ public final class AFCClient: LockdownService {
+     }
+ 
+     public func removeItem(at url: URL) throws {
+-        try url.withUnsafeFileSystemRepresentation {
++        try url.withDevicePath {
+             try CAPI<Error>.check(afc_remove_path(raw, $0))
+         }
+     }
+ 
+     public func moveItem(at url: URL, to newURL: URL) throws {
+-        try url.withUnsafeFileSystemRepresentation { path in
+-            try newURL.withUnsafeFileSystemRepresentation { newPath in
++        try url.withDevicePath { path in
++            try newURL.withDevicePath { newPath in
+                 try CAPI<Error>.check(afc_rename_path(raw, path, newPath))
+             }
+         }
+     }
+ 
+     public func createDirectory(at url: URL) throws {
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.check(afc_make_directory(raw, path))
+         }
+     }
+ 
+     public func truncateFile(at url: URL, to newSize: Int) throws {
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.check(afc_truncate(raw, path, .init(newSize)))
+         }
+     }
+ 
+     public func linkItem(at destination: String, to newURL: URL, type: LinkType) throws {
+-        try newURL.withUnsafeFileSystemRepresentation { newPath in
++        try newURL.withDevicePath { newPath in
+             try CAPI<Error>.check(afc_make_link(raw, type.raw, destination, newPath))
+         }
+     }
+ 
+     public func setTime(at url: URL, to date: Date) throws {
+         let ns = UInt64(date.timeIntervalSince1970 * 1_000_000_000)
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.check(afc_set_file_time(raw, path, ns))
+         }
+     }
+ 
+     public func removeItemAndContents(at url: URL) throws {
+-        try url.withUnsafeFileSystemRepresentation { path in
++        try url.withDevicePath { path in
+             try CAPI<Error>.check(afc_remove_path_and_contents(raw, path))
+         }
+     }
+diff --git a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/DebugserverClient.swift b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/DebugserverClient.swift
+index 4649ace..6fcea43 100644
+--- a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/DebugserverClient.swift
++++ b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/DebugserverClient.swift
+@@ -87,7 +87,7 @@ public final class DebugserverClient: LockdownService {
+     }
+ 
+     public func launch(executable: URL, arguments: [String]) throws -> String {
+-        var rawArgs = [executable.withUnsafeFileSystemRepresentation { strdup($0!) }]
++        var rawArgs = [executable.withDevicePath { strdup($0!) }]
+             + arguments.map { strdup($0) }
+         defer { rawArgs.forEach { $0.map { free($0) } } }
+         return try CAPI<Error>.getString {
+diff --git a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/InstallationProxyClient.swift b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/InstallationProxyClient.swift
+index 8d1ffdc..fd1c01f 100644
+--- a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/InstallationProxyClient.swift
++++ b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/InstallationProxyClient.swift
+@@ -240,14 +240,14 @@ public final class InstallationProxyClient: LockdownService {
+             var rawCode: UInt64 = 0
+             guard let type = Error(instproxy_status_get_error(raw, &rawName, &rawDetails, &rawCode)),
+                 let name = rawName.flatMap({
+-                    String(bytesNoCopy: $0, length: strlen($0), encoding: .utf8, freeWhenDone: true)
++                    CAPI<CAPINoError>.takeString($0)
+                 })
+                 else { return nil }
+ 
+             self.type = type
+             self.name = name
+             self.details = rawDetails.flatMap {
+-                String(bytesNoCopy: $0, length: strlen($0), encoding: .utf8, freeWhenDone: true)
++                CAPI<CAPINoError>.takeString($0)
+             }
+             self.code = .init(rawCode)
+         }
+@@ -406,7 +406,7 @@ public final class InstallationProxyClient: LockdownService {
+ 
+         // Note: build performance
+         let err = try encoder.withEncoded(options) { (rawOptions: plist_t) -> instproxy_error_t in
+-            package.withUnsafeFileSystemRepresentation { (path: UnsafePointer<Int8>?) -> instproxy_error_t in
++            package.withDevicePath { (path: UnsafePointer<Int8>?) -> instproxy_error_t in
+                 fn(raw, path, rawOptions, requestCallbackC, userData.opaque())
+             }
+         }
+diff --git a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/MobileImageMounterClient.swift b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/MobileImageMounterClient.swift
+index 44cf8d9..6550213 100644
+--- a/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/MobileImageMounterClient.swift
++++ b/Sources/SwiftyMobileDevice/Device/Lockdown/Clients/MobileImageMounterClient.swift
+@@ -89,7 +89,7 @@ public final class MobileImageMounterClient: LockdownService {
+     ) throws -> T {
+         // the url is ignored on iOS >= 7
+         let url = imageURL ?? URL(fileURLWithPath: "/private/var/mobile/Media/PublicStaging/staging.dimage")
+-        return try url.withUnsafeFileSystemRepresentation { destRaw in
++        return try url.withDevicePath { destRaw in
+             try signature.withUnsafeBytes { sigBuf in
+                 let sigBound = sigBuf.bindMemory(to: Int8.self)
+                 return try decoder.decode(resultType) {
+diff --git a/Sources/SwiftyMobileDevice/Utilities/CAPI.swift b/Sources/SwiftyMobileDevice/Utilities/CAPI.swift
+index 9702410..ff680d2 100644
+--- a/Sources/SwiftyMobileDevice/Utilities/CAPI.swift
++++ b/Sources/SwiftyMobileDevice/Utilities/CAPI.swift
+@@ -105,6 +105,19 @@ extension CAPI {
+         }
+     }
+ 
++    /// A UTF-8 string from a buffer libimobiledevice malloc'd and handed over.
++    static func takeString(_ bytes: UnsafeMutablePointer<Int8>) -> String? {
++        #if os(Windows)
++        // Foundation on Windows releases `bytesNoCopy` strings with _aligned_free, which
++        // corrupts the heap for a plain malloc'd buffer: copy it, then free it.
++        defer { free(bytes) }
++        let buffer = UnsafeRawBufferPointer(start: bytes, count: strlen(bytes))
++        return String(bytes: buffer, encoding: .utf8)
++        #else
++        return String(bytesNoCopy: bytes, length: strlen(bytes), encoding: .utf8, freeWhenDone: true)
++        #endif
++    }
++
+     static func getString(
+         isOwner: Bool = true,
+         parseFn: (inout UnsafeMutablePointer<Int8>?) -> Error.Raw
+@@ -113,7 +126,7 @@ extension CAPI {
+         try check(parseFn(&bytes))
+         return try bytes.flatMap {
+             if isOwner {
+-                return String(bytesNoCopy: $0, length: strlen($0), encoding: .utf8, freeWhenDone: true)
++                return takeString($0)
+             } else {
+                 return String(cString: $0)
+             }
+diff --git a/Sources/SwiftyMobileDevice/Utilities/URL+DevicePath.swift b/Sources/SwiftyMobileDevice/Utilities/URL+DevicePath.swift
+new file mode 100644
+index 0000000..ce5cb8e
+--- /dev/null
++++ b/Sources/SwiftyMobileDevice/Utilities/URL+DevicePath.swift
+@@ -0,0 +1,13 @@
++import Foundation
++
++extension URL {
++    /// Calls `body` with this path as the device sees it. Device paths are POSIX;
++    /// on Windows the file system representation would turn them into `\PublicStaging`.
++    func withDevicePath<Result>(_ body: (UnsafePointer<CChar>?) throws -> Result) rethrows -> Result {
++        #if os(Windows)
++        try path.withCString { try body($0) }
++        #else
++        try withUnsafeFileSystemRepresentation(body)
++        #endif
++    }
++}

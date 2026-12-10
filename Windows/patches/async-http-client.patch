@@ -1,0 +1,190 @@
+diff --git a/Sources/AsyncHTTPClient/ConnectionPool.swift b/Sources/AsyncHTTPClient/ConnectionPool.swift
+index a659df27..000bf3ab 100644
+--- a/Sources/AsyncHTTPClient/ConnectionPool.swift
++++ b/Sources/AsyncHTTPClient/ConnectionPool.swift
+@@ -24,6 +24,9 @@ import Musl
+ import Android
+ #elseif os(Linux) || os(FreeBSD)
+ import Glibc
++#elseif os(Windows)
++import CRT
++import WinSDK
+ #else
+ #error("unsupported target operating system")
+ #endif
+diff --git a/Sources/AsyncHTTPClient/ConnectionPool/State Machine/HTTPConnectionPool+Backoff.swift b/Sources/AsyncHTTPClient/ConnectionPool/State Machine/HTTPConnectionPool+Backoff.swift
+index e2ef564a..6ad69894 100644
+--- a/Sources/AsyncHTTPClient/ConnectionPool/State Machine/HTTPConnectionPool+Backoff.swift	
++++ b/Sources/AsyncHTTPClient/ConnectionPool/State Machine/HTTPConnectionPool+Backoff.swift	
+@@ -20,6 +20,8 @@ import func Darwin.pow
+ import func Musl.pow
+ #elseif canImport(Android)
+ import func Android.pow
++#elseif os(Windows)
++import func CRT.pow
+ #else
+ import func Glibc.pow
+ #endif
+diff --git a/Sources/AsyncHTTPClient/HTTPClient+HTTPCookie.swift b/Sources/AsyncHTTPClient/HTTPClient+HTTPCookie.swift
+index 759f6728..f4634b23 100644
+--- a/Sources/AsyncHTTPClient/HTTPClient+HTTPCookie.swift
++++ b/Sources/AsyncHTTPClient/HTTPClient+HTTPCookie.swift
+@@ -30,6 +30,8 @@ import Musl
+ import Android
+ #elseif canImport(Glibc)
+ import Glibc
++#elseif os(Windows)
++import CRT
+ #endif
+ 
+ extension HTTPClient {
+@@ -216,12 +218,17 @@ extension String.UTF8View.SubSequence {
+     }
+ }
+ 
++#if os(Windows)
++// No locales to pass: the Windows strptime shim reads English, as the POSIX locale does.
++nonisolated(unsafe) private let posixLocale: UnsafeMutableRawPointer? = nil
++#else
+ nonisolated(unsafe) private let posixLocale: UnsafeMutableRawPointer = {
+     // All POSIX systems must provide a "POSIX" locale, and its date/time formats are US English.
+     // https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap07.html#tag_07_03_05
+     let _posixLocale = newlocale(LC_TIME_MASK | LC_NUMERIC_MASK, "POSIX", nil)!
+     return UnsafeMutableRawPointer(_posixLocale)
+ }()
++#endif
+ 
+ private func parseTimestamp(_ utf8: String.UTF8View.SubSequence, format: String) -> tm? {
+     var timeComponents = tm()
+@@ -251,6 +258,10 @@ private func parseCookieTime(_ timestampUTF8: String.UTF8View.SubSequence) -> In
+     else {
+         return nil
+     }
++    #if os(Windows)
++    let timestamp = Int64(_mkgmtime(&timeComponents))
++    #else
+     let timestamp = Int64(timegm(&timeComponents))
++    #endif
+     return timestamp == -1 && errno == EOVERFLOW ? nil : timestamp
+ }
+diff --git a/Sources/CAsyncHTTPClient/CAsyncHTTPClient.c b/Sources/CAsyncHTTPClient/CAsyncHTTPClient.c
+index 6342da89..e8d8e871 100644
+--- a/Sources/CAsyncHTTPClient/CAsyncHTTPClient.c
++++ b/Sources/CAsyncHTTPClient/CAsyncHTTPClient.c
+@@ -21,6 +21,107 @@
+ #include <stdbool.h>
+ #include <time.h>
+ 
++#if defined(_WIN32)
++#include <ctype.h>
++#include <string.h>
++
++// Windows has no strptime. This one reads the fields the cookie date formats
++// use (%a %A %b %d %e %y %Y %H %M %S, spaces and literal characters), in
++// English as the POSIX locale does, and fills `result` like strptime.
++static const char *swiftahc_names(const char *s, const char *const *names, int count, int *value) {
++    for (int i = 0; i < count; i++) {
++        size_t full = strlen(names[i]);
++        if (_strnicmp(s, names[i], full) == 0) {
++            *value = i;
++            return s + full;
++        }
++    }
++    for (int i = 0; i < count; i++) {
++        if (_strnicmp(s, names[i], 3) == 0) {
++            *value = i;
++            return s + 3;
++        }
++    }
++    return NULL;
++}
++
++static const char *swiftahc_number(const char *s, int digits, int *value) {
++    int n = 0, read = 0;
++    while (read < digits && isdigit((unsigned char)s[read])) {
++        n = n * 10 + (s[read] - '0');
++        read++;
++    }
++    if (read == 0) {
++        return NULL;
++    }
++    *value = n;
++    return s + read;
++}
++
++static char *strptime(const char *s, const char *format, struct tm *tm) {
++    static const char *const days[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
++    static const char *const months[] = {"January", "February", "March", "April", "May", "June", "July",
++                                         "August", "September", "October", "November", "December"};
++    while (*format) {
++        if (isspace((unsigned char)*format)) {
++            while (isspace((unsigned char)*s)) s++;
++            format++;
++            continue;
++        }
++        if (*format != '%') {
++            if (*s != *format) return NULL;
++            s++;
++            format++;
++            continue;
++        }
++        format++;
++        int value = 0;
++        switch (*format++) {
++        case 'a': case 'A':
++            if (!(s = swiftahc_names(s, days, 7, &value))) return NULL;
++            tm->tm_wday = value;
++            break;
++        case 'b': case 'B': case 'h':
++            if (!(s = swiftahc_names(s, months, 12, &value))) return NULL;
++            tm->tm_mon = value;
++            break;
++        case 'd': case 'e':
++            while (isspace((unsigned char)*s)) s++;
++            if (!(s = swiftahc_number(s, 2, &value)) || value < 1 || value > 31) return NULL;
++            tm->tm_mday = value;
++            break;
++        case 'H':
++            if (!(s = swiftahc_number(s, 2, &value)) || value > 23) return NULL;
++            tm->tm_hour = value;
++            break;
++        case 'M':
++            if (!(s = swiftahc_number(s, 2, &value)) || value > 59) return NULL;
++            tm->tm_min = value;
++            break;
++        case 'S':
++            if (!(s = swiftahc_number(s, 2, &value)) || value > 60) return NULL;
++            tm->tm_sec = value;
++            break;
++        case 'y':
++            // POSIX: 69-99 are 1969-1999, 00-68 are 2000-2068.
++            if (!(s = swiftahc_number(s, 2, &value))) return NULL;
++            tm->tm_year = value < 69 ? value + 100 : value;
++            break;
++        case 'Y':
++            if (!(s = swiftahc_number(s, 4, &value))) return NULL;
++            tm->tm_year = value - 1900;
++            break;
++        case '%':
++            if (*s++ != '%') return NULL;
++            break;
++        default:
++            return NULL;
++        }
++    }
++    return (char *)s;
++}
++#endif
++
+ bool swiftahc_cshims_strptime(const char * string, const char * format, struct tm * result) {
+     const char * firstNonProcessed = strptime(string, format, result);
+     if (firstNonProcessed) {
+@@ -31,7 +132,7 @@ bool swiftahc_cshims_strptime(const char * string, const char * format, struct t
+ 
+ bool swiftahc_cshims_strptime_l(const char * string, const char * format, struct tm * result, void * locale) {
+     // The pointer cast is fine as long we make sure it really points to a locale_t.
+-#if defined(__musl__) || defined(__ANDROID__)
++#if defined(__musl__) || defined(__ANDROID__) || defined(_WIN32)
+     const char * firstNonProcessed = strptime(string, format, result);
+ #else
+     const char * firstNonProcessed = strptime_l(string, format, result, (locale_t)locale);

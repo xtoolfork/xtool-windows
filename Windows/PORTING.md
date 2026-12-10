@@ -1,0 +1,394 @@
+# xtool on Windows (native, no WSL) — porting log
+
+Goal: xtool 2.x running natively on Windows with **every feature it has on Linux**, nothing disabled.
+Rule: changes only *add* `#if os(Windows)` / `#elseif os(Windows)` branches; macOS/Linux code is untouched,
+so every change can go upstream.
+
+Branch: `windows-2.x` in `C:\Users\expo\projects\xtool`, based on `origin/pre/2.x` (xtool 2.0, PR #449),
+at `4f542c6 Merge branch 'main' into pre/2.x`.
+
+## Setup on a machine
+
+1. **Developer Mode on** (Settings → System → For developers): checkouts contain symlinks
+   (swift-issue-reporting, Spectre), and unxip makes symlinks when extracting Xcode.xip.
+2. Swift 6.4.3 for Windows, Visual Studio 18 Build Tools, Rust (`rustup`), Git Bash.
+3. vcpkg (`C:\Users\expo\projects\vcpkg`), triplet `x64-windows`:
+   `vcpkg install libimobiledevice libimobiledevice-glue libplist libusbmuxd openssl pkgconf liblzma zlib --triplet x64-windows --overlay-ports=<xtool>/Windows/vcpkg-ports`
+   (the overlay fixes libimobiledevice's 64-bit byte order under MSVC, see "Install and launch on the device";
+   on an existing install: `vcpkg remove libimobiledevice:x64-windows` first)
+4. `pkg-config`: copy `vcpkg/installed/x64-windows/tools/pkgconf/pkgconf.exe` as `pkg-config.exe` (+ `pkgconf-8.dll`)
+   into a directory on PATH (here `C:\Users\expo\projects\xtool-win-tools`).
+5. In Git Bash, from the xtool root:
+   ```sh
+   . Windows/env.sh                 # PATH, PKG_CONFIG_PATH, XTOOL_WIN_FLAGS
+   swift package resolve
+   Windows/apply-patches.sh         # swift package edit + Windows/patches/*.patch
+   Windows/build-rcodesign.sh       # Rust signing library for Windows
+   swift build $XTOOL_WIN_FLAGS
+   ```
+   Logs of the builds so far: the session scratchpad (`xtool-build-*.log`, `ahc-build-*.log`).
+
+`XTOOL_WIN_FLAGS` = `-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` for C and C++: Swift 6.4.3's clang 21
+vs the MSVC 14.52 STL (wants clang 22) — hits BoringSSL's C++ in swift-crypto/swift-nio-ssl.
+Goes away with a Swift toolchain on clang 22.
+
+## Done
+
+### xtool itself (committed to nothing yet; working tree of `windows-2.x`)
+| File | Change |
+|---|---|
+| `Package.swift` | Subprocess for `.windows` too; AsyncHTTPClient, OpenAPIAsyncHTTPClient, WebSocketKit for `.windows` (the Linux HTTP stack, not URLSession, for parity: Apple G2/G3 roots, `XTL_HTTP_PROXY`, `XTL_DISABLE_TLS_VALIDATION`, timeouts, WebSocket) |
+| `XKit/HTTPClientProtocol/AsyncHTTPClient+HTTP.swift` | `#if os(Linux) \|\| os(Windows)` |
+| `XKit/HTTPClientProtocol/URLSession+HTTP.swift` | `#if !os(Linux) && !os(Windows)` |
+| `XKit/Installation/DDIMounter.swift` | `canImport(FoundationNetworking)`; same (unfinished) path as Linux — see Not done |
+| `XUtils/DispatchInput.swift` | Dispatch on Windows takes a HANDLE: `_get_osfhandle(fd)` (as `Int`) |
+| `XUtils/System+Utils.swift` | `writeAllWaiting`: no `poll` (CRT fds never nonblocking on Windows); `tryLock` = `LockFileEx` (whole file, released on close/exit, like `flock`) |
+| `XUtils/XToolCache.swift` | cache in `%LOCALAPPDATA%\xtool` |
+| `XUtils/Subprocess+Utils.swift` | `.signaled` only off Windows (no signals there) |
+| `XCLIUtils/Console.swift` | the old untested Windows branch fixed: `WinSDK`; echo off on the stdin console via `GetStdHandle`/`Get/SetConsoleMode`, plain read when stdin is redirected; `await` |
+| `XToolSupport/BuildSessionManager.swift` | `setenv` = `_putenv_s` (CRT + process env, inherited by children); `PATH` found case-insensitively, `;` separator |
+| `XToolSupport/EmulatedTools+Live.swift` | `.custom([:])` (Windows' custom environment is a dictionary); `.signaled` off Windows |
+| `XToolSupport/SDKBuilder.swift` | `FileDescriptor.open(FilePath(...))` (UTF-16 paths) |
+| `FileSystemMonitoring/FileSystemMonitor+Windows.swift` (new) | `ReadDirectoryChangesW`, recursive like FSEvents, absolute paths, overlapped I/O so it stops cleanly. (Its only user today, hot reload, needs `simctl` = macOS.) |
+
+### Dependencies (`swift package edit`, patches in `Windows/patches/`)
+| Package (pinned rev) | Problem on Windows | Fix |
+|---|---|---|
+| PathKit `3bfd273` | `glob`/`fnmatch` (POSIX), `C:\` not absolute | own `*`/`?` glob in the last component, wildcard match, Windows absolute paths |
+| XcodeProj `b505c06b` | `glob`; (all platforms) Xcode 26's named `dstSubfolder` ignored | uses PathKit's glob on Windows; `dstSubfolder` mapped like `dstSubfolderSpec` |
+| swift-rcodesign `08650ab` | prebuilt Rust lib has no Windows slice; entitlement scopes for extensions never matched (`/` vs `\`) | `Windows/build-rcodesign.sh` builds it (cargo, `x86_64-pc-windows-msvc`), merges windows-targets import libs; local artifactbundle on Windows; links bcrypt, advapi32, ntdll, userenv, ws2_32, dbghelp, legacy_stdio_definitions |
+| xtool-core `154d721` | `!os(Linux)` meant "Apple" (ListFormatter, Progress.performAsCurrent) | `canImport(Darwin)` |
+| combine-schedulers `114354e` | lock is Darwin/pthread only | `SRWLOCK` lock on Windows (trait stays on) |
+| unxip `6c39905` | POSIX file writing, getopt, cpio.h, LLP64 zlib types | `WindowsDisk.swift`: Win32 writes with `\\?\` long paths, hard links, unprivileged symlinks (+ fix-up of directory links at the end); lzma/zlib from vcpkg (`lzmaWindows`, `zlibWindows` module maps, `libz.lib`); DispatchIO on HANDLE; cpio constants/MAGIC; `uLongf` in zlib calls; getopt-only code excluded from the library on Windows; names with `:*?"<>|` (Xcode 27 has 5572, all `:` in Perl man pages like `Crypt::OpenSSL::RSA.3pm`) map to U+F000+code as Cygwin/WSL do, in names and symlink targets |
+| swift-nio-extras `4144933` | zconf hard-codes `unistd.h` (`#if 1` from ./configure); `UInt` passed as zlib's `uLong` (32-bit on Windows) | `#if !defined(_WIN32)`; `cnioextras_z_uLong(...)` |
+| async-http-client `4c005f95` | `strptime`, `newlocale`, `timegm` for cookie dates; `#error` for unknown OS; `Glibc.pow` | C `strptime` subset (the formats AHC uses, English like the POSIX locale), `_mkgmtime`; `CRT`/`WinSDK` imports (`inet_pton`), `CRT.pow` |
+| swift-nio-ssl `322f3c2a` | `#error("unsupported os")` in 8 files; `long` is 32-bit; `opendir`/`readdir`; `inet_ntop` size type | `CRT`/`WinSDK` imports (`errno` lives in `CRT`); `VirtualLock`/`VirtualUnlock` for mlock; `GetFileAttributesW` for the stat/lstat checks; `FindFirstFileW`/`FindNextFileW` for directory listing; `Int(...)`/`CLong(...)` around BoringSSL `long`s; **platform trust = Windows ROOT store** (`WindowsCABundle.swift`, CryptoAPI → BoringSSL X509_STORE); links crypt32 |
+
+| swift-llbuild `cb8b25e3` (xtool-org fork, `release/6.4.x`) | the process execution hook calls `POSIXEnvironment::getEnvp()`, which exists only off Windows | a UTF-8 `getEnvp()` on Windows too, beside `getWindowsEnvp()` |
+| websocket-kit `90bbbda` | `ChannelOptions.socket(IPPROTO_TCP, TCP_NODELAY)`: NIO hides raw socket options on Windows | postfix `#if os(Windows)` in the bootstrap chain: `ChannelOptions.tcpOption(.tcp_nodelay)` |
+| swift-crypto `c2cbadd7` + swift-nio-ssl | link: BoringSSL x86-64 asm vendored only for ELF/Mach-O (none for Windows x86-64) → undefined `aes_hw_*`, `ChaCha20_*`… | `OPENSSL_ASM_INCOMPATIBLE` (→ `OPENSSL_NO_ASM`) for Windows x86-64 in `*_target.h`: the C implementations. (A NASM/COFF build of the asm would be faster: later.) |
+| swift-build `99791cd6` | Touch: `cmd /c copy /b <abs> +,,` copies into the working directory (a bundle: all its files, flat; seen as stray `Info.plist`/`PkgInfo`/binary in the project root after clean builds); `__XCODE_BUILT_PRODUCTS_DIR_PATHS` split at `:`; tool lookup by name doesn't try `.exe`; `com.apple.<tool>.version` key taken from `actool.exe`; `AbsolutePath("/private")!` traps (Core Data codegen) | Touch via `powershell -EncodedCommand` setting `LastWriteTime` (`touch -c`, files and directories); split at `Path.pathEnvironmentSeparator`; `StackedSearchPath.lookup` also tries `<name>.exe`; key from the basename without `.exe`; `prependingPrivatePrefixIfNeeded` is the identity on Windows; script phases: `sh.exe` from Git for Windows, no `:` in the script file name. See "Resource compilers", "Real Xcode projects" |
+| swift-nio-ssl (link) | `p_thread_callback_boringssl` defined by both BoringSSL copies (Windows-only TLS callback, missing from the generated prefix list) | prefixed in `crypto/thread_win.cc` |
+
+Link environment: swift-nio-extras links `zlib.lib` on Windows; vcpkg names it `libz.lib`. `env.sh` adds
+`-Xswiftc -L<xtool-win-tools>/lib` where a copy named `zlib.lib` lives. (Setting `LIB` instead breaks the MSVC
+library lookup.)
+
+Verified so far (compile): unxip, PathKit, XcodeProj, rcodesign, xtool-core, CombineSchedulers, swift-nio,
+nio-extras, **swift-nio-ssl and AsyncHTTPClient** (`swift build --target AsyncHTTPClient` exit 0).
+Full `swift build`: **exit 0, `xtool.exe` built** (debug, `.build/out/Products/Debug-windows-x86_64/xtool.exe`,
+~360 MB with debug info). Runs: `xtool --version` (`4f542c6…-dirty`), `xtool --help` lists every subcommand.
+`xtool devices` starts, talks to Apple Mobile Device Service (127.0.0.1:27015, service running) and waits:
+no iPhone was plugged in at the time (Windows listed no Apple PnP device) — to re-test with one.
+Runtime needs the vcpkg DLLs on PATH (`env.sh` adds `vcpkg/installed/x64-windows/bin`).
+
+## Not done (in order)
+
+1. ~~Finish the build~~ — done, `xtool.exe` links and runs.
+2. ~~`FileSystemMonitoring` for Windows~~ — written and compiled; not yet exercised at runtime.
+   Upstream bug seen on the way: the Linux implementation declares `liveValue` but never conforms
+   `FileSystemMonitor` to `DependencyKey` (the Mac one does), so on Linux the live value is never used.
+3. **Runtime check**, command by command vs Linux: `auth login/status/logout`, `ds teams/devices/certificates/identifiers/profiles`,
+   `anisette`, `sdk build|install|status|update|remove`, `new`, `dev build|run|generate-xcode-project|build-server`,
+   `devices`, `install`, `launch`, `uninstall`, `setup`. Known suspects:
+   - `LSPConfig.swift`: `"/usr/bin/env", "xtool"` as the build-server argv;
+   - `DarwinSDK.swift`: XDG / home paths for the SDK location;
+   - `SDKBuilder`: Linux-only tools/paths when building the SDK; Windows-host linker (`ld64.lld.exe`, `llvm-lib`, see upstream PR #330);
+   - iOS builds via SwiftBuild on a Windows host: `swift-autolink-extract` vs Mach-O objects;
+   - libimobiledevice ↔ Apple Mobile Device Service (usbmuxd on `127.0.0.1:27015`);
+   - vcpkg DLLs next to `xtool.exe` (or on PATH) for distribution;
+   - WebSocket (anisette) over NIO on Windows.
+4. **On-device debugging (iOS 17+)** — a *new* feature, not a port: upstream `DDIMounter.swift` is wrapped in
+   `#if false` on every platform (macOS too) and nothing calls it, so there is nothing to restore for parity.
+   Plan: `C:\Users\expo\projects\swift-idevice` (Swift bindings over the Rust `idevice` FFI) and its
+   `docs/xtool-integration.md`. Step S2 is done in this tree (see "DDI capture" below); S0/S3+ need a device.
+5. **Packaging into forks**: one fork per dependency, branch `windows` = upstream + one commit per fix
+   (`subsystem: imperative description`); xtool fork's `Package.swift` points at them until upstream merges;
+   CI on `windows-latest` + Linux + macOS. Then PRs upstream (smallest first: nio-extras, xtool-core,
+   combine-schedulers, AHC, PathKit/XcodeProj, unxip, nio-ssl, rcodesign Windows slice).
+6. Restore `Package.resolved` (swift package edit drops the edited pins) before committing.
+7. **Asset catalogs (`.xcassets`)**: without a compiler, at parity with Linux, i.e. unsupported: swift-build
+   plans CompileAssetCatalog and fails on `actool --version` ("…/actool is not an executable file" here,
+   upstream #310 on WSL). Upstream closed #123 as wontfix (actool is proprietary); the direction since
+   is xtool-org/AssetKit compiled in the Packer (#219, draft #325, both open, dev builds only per
+   AssetKit#3). **Now working opt-in** with SweetPad's actool/ibtool/momc in `toolset/bin` (see
+   "Resource compilers"); no xtool code involved, so it stays compatible with upstream's AssetKit route.
+   Open: on-device check of the compiled resources; how to ship the tools (SDK build step? separate download?).
+
+## Darwin SDK on a Windows host (`xtool sdk install|build`)
+
+Upstream's SDK has three Linux-only parts; each now has a Windows branch, the Linux path is untouched:
+
+| Part | Linux (upstream) | Windows |
+|---|---|---|
+| toolset `bin/` | `darwin-tools-linux-llvm` tarball `toolset-<arch>.tar.gz`: patched LLVM (xtool-org/llvm-project), multicall `llvm` + links `ld64.lld`, `lipo`, `dsymutil`, `llvm-objcopy`, `llvm-lib` script (→ `libtool-darwin`) | asset `toolset-windows-<arch>.tar.gz` from the same release (**not published upstream yet** → `Windows/build-darwin-tools.sh` builds it with MSVC from the same llvm-project commit, and `XTL_TOOLSET_TARBALL` points xtool at it): separate `ld64.lld.exe` (lld), `lipo.exe`, `dsymutil.exe`, `llvm-objcopy.exe`, `llvm-lib.exe` (= llvm-libtool-darwin). Replaces the first approach (copying the host Swift toolchain's tools), which can't link for iOS (stock lld refuses the platform and can't read Xcode 27 TBDs; its `llvm-lib` is the COFF librarian) |
+| emulated `strip`/`bitcode_strip` | `#!/bin/sh` script + symlinks | copies of `xtool-emulate-tool.exe`, a new tiny C product (`Sources/xtool-emulate-tool/main.c`) that does what the script does (`"$XTL_LOOPBACK_PATH" _emulate "$0" "$@"`, via `CreateProcessW` keeping the raw argument quoting); must sit next to `xtool.exe`. `EmulatedTools` drops `.exe` when matching tool names |
+| `OpenAppleMacrosServer` | release asset `OpenAppleMacrosServer-<arch>.tar.gz`, stubs `lib<X>.so` | asset `OpenAppleMacrosServer-windows-<arch>.tar.gz` (**not published upstream yet** → `Windows/build-oam.sh` builds it from the v1.4.1 checkout, unmodified sources, and `XTL_OAM_TARBALL` points xtool at it); `.exe`; stubs `<X>.dll` (**name to be verified** with a macro build) |
+
+Also: `BuildCoordinator` spells tool paths with `.exe` on Windows (`ld64.lld` already has an "extension", so
+Windows would not add one); `fetchTarball` uses the system `tar.exe` (Git's GNU tar reads `C:` as a host) and a
+FileManager copy for directory overrides (no `cp`/`chmod`); **`Toolchain.swift`**: swiftc reports
+`…\usr\lib\swift` with backslashes, which failed the suffix check ("Unexpected toolchain resource path") —
+normalised to `/` on Windows. That bug would have broken every `xtool dev` on Windows.
+
+Seen on the way: the first `sdk install` died at 80% of the toolset download with NIO
+`StreamClosed(… HTTP2ErrorCode ProtocolError)`, while `curl` fetched the same file fine. Not investigated yet
+(Windows NIO/HTTP2 bug or network); matters for every other download (auth, anisette, ds). → Not done.
+
+## Developer disk image in the SDK (feature work, epoch 7)
+
+Xcode 27 has **no** `Contents/Resources/CoreDeviceDDIs` (the first attempt assumed it and found nothing). The
+iOS DDI ships in `Contents/Resources/Packages/XcodeSystemResources.pkg` (what Xcode installs on first launch),
+as `Library/Developer/CoreDevice/CandidateDDIs/iOS_DDI.dmg` (34 MB, build 27B52) — a UDIF image (zlib chunks)
+of an HFS+ volume holding `Restore/BuildManifest.plist`, two cryptex images, their `.trustcache`,
+`Restore.plist`, and `version.plist`: exactly what personalized mounting needs.
+
+`Sources/XToolSupport/DeveloperDiskImages.swift` (new, platform-neutral, no `hdiutil`): reads the pkg with
+unxip (`XIP.transform(_:member: "Payload")` — new in our unxip, plus `DefaultDecompressor.Zlib` made public),
+then minimal UDIF and HFS+ readers, and writes the volume's files to `<bundle>/DeveloperDiskImages/iOS/`.
+Falls back to `Contents/Resources/CoreDeviceDDIs/iOS_DDI.dmg` for older Xcodes (layout unverified); none →
+logged and skipped. Called in all four build paths before Xcode's `Resources` is cleaned up.
+`DarwinSDK.iOSDeveloperDiskImageDirectory`. `sdkEpoch` 6 → 7.
+Verified on Windows: output byte-identical to an independent (Python) extraction.
+Not done: `sdk update` builds from the already-cleaned Xcode copy, so it carries no DDI (keep the old one).
+
+## Other SDK-build fixes found with Xcode 27.2 on Windows
+
+Status 2026-12-09: `xtool sdk build Xcode_27.2.xip …` **completes** (iPhoneOS/iPhoneSimulator/MacOSX 27.2,
+slim, epoch 7, ~20 min incl. XIP) and `xtool sdk install <darwin.xtoolsdk>` installs it; `xtool new` works;
+`xtool dev build` compiles the template app (manifest, PIF, swift-build planning, all Swift/C compiles) and
+**fails at the link**: the toolset's `ld64.lld` is the stock one from the Windows Swift toolchain, which
+refuses iOS ("This version of lld does not support linking for platform iOS") and can't read Xcode 27 TBDs
+(`unknown target arm64e.x1-ios`). Upstream's `darwin-tools-linux-llvm` ≥ 1.1.0 is a patched LLVM fixing both
+(xtool-org/llvm-project, `swift/release/6.5.x` in 1.2.0) → the Windows toolset is now that LLVM built for
+Windows (`Windows/build-darwin-tools.sh`, ~35 min on 8 cores with `-j 6`, 49 MB tarball, LLD 23.1.7). With it
+**`xtool dev build` produces `HelloWin.app`** (`Mach-O 64-bit arm64 executable`, ad-hoc `_CodeSignature`) on
+Windows, first by swapping the tools into the installed SDK, then end to end: `XTL_TOOLSET_TARBALL=…
+XTL_OAM_TARBALL=… xtool sdk build` (10 min) → `sdk install` → `new HelloWin2` → `dev build` (1m44s) → Mach-O
+arm64. Then `auth login`, `dev run` to the iPhone and `launch` (see "Install and launch on the device").
+Next: `launch --debug`. Test project:
+`C:\Users\expo\xtool-sdk-debug\apps\HelloWin`.
+`C:\Users\expo\xtool-sdk-debug\xsr` holds the unpacked pkg/DDI used as a reference. Delete a partial SDK
+output with `cmd /c rmdir /s /q "\\?\C:\Users\expo\xtool-sdk-debug\sdk"`.
+
+- unxip `WindowsDisk`: links whose target has `..` were never recognised as directory links (`\\?\` paths
+  don't resolve `..`) → 78 file-symlinks to directories, unreadable; now normalised, and the fix-up pass
+  repeats for link chains.
+- unxip `WindowsDisk`: trailing `.`/space in a name (Xcode has `…/Metadata.generativefunctions/a-9DfMq….`)
+  maps like the reserved characters; Win32 paths drop them, so Foundation couldn't touch those files.
+- `SDKBuilder`: on Windows the slim copy uses `CopyFileExW` with `\\?\` paths; `FileManager.copyItem`
+  fails past MAX_PATH (Xcode's `_Testing_CoreTransferable.swiftmodule/…` is 264 chars), even with
+  `LongPathsEnabled=1`, as xtool.exe has no longPathAware manifest.
+- Long paths, links and odd names everywhere SDK trees are handled: `XUtils/FileManager+WindowsLongPath.swift`
+  (`longPath{ContentsOfDirectory,CreateDirectory,CopyFile,CopyItem,RemoveItem}`, Win32 on `\\?\` paths).
+  `SDKBuilder`'s "Installing SDKs" walk and stage cleanup, `DarwinSDK` removal (temp bundle, `remove()`), and
+  `FileManager.copyItem(at:to:preserveOwner:)` (used by `sdk install <.xtoolsdk>` and the Xcode.app copy) use
+  them on Windows. Found in order: `createDirectory` past 248 chars (Win32 error 3); a directory link
+  (`swift_static/clang -> ../clang/21`) that `CopyFileExW` can't make (error 5); file links, which
+  `CopyFileExW` makes only with SeCreateSymbolicLinkPrivilege (error 1314; Developer Mode needs
+  `SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE`); a leftover temp bundle holding the trailing-dot file that
+  Foundation can't remove; and `copyItem(preserveOwner: false)` shelling out to `cp`, which on Windows is Git's
+  (absent without Git; can't make a link before its target exists). Links are recreated with their (relative)
+  target, as `copyItem`/`cp -R` do on Linux; this needs Developer Mode.
+- `SwiftPMPIFDumper`: kept `SDKROOT` on Windows. Clearing it (against xcrun's on macOS) left the Windows
+  toolchain without its standard library, so every manifest failed ("unable to load standard library for
+  target 'x86_64-unknown-windows-msvc'").
+- `BuildSessionManager`: on Windows swift-build's `swiftToolchainPath` is the install root holding
+  `Toolchains\<v>` and `Platforms\<v>` (`%LOCALAPPDATA%\Programs\Swift`), not the toolchain ("missing required
+  default toolchain"); and `SystemRoot` gets its Windows spelling back when an MSYS shell passed `SYSTEMROOT`:
+  swift-build adds `SystemRoot` to tool environments, and TSC's environment block traps on the case-insensitive
+  duplicate (`Fatal error: Duplicate values for key: 'ProcessEnvironmentKey(value: "SystemRoot")'`).
+
+## iOS 17+ device services through swift-idevice (opt-in, 2026-12-08)
+
+`XTL_IDEVICE=1 swift build …` (or `XTL_IDEVICE_PATH=<checkout>`) adds `../swift-idevice` as a path
+dependency of XKit and defines `XTL_IDEVICE` there; without it the build is unchanged (verified: the
+unflagged xtool.exe doesn't import swift_idevice.dll). Code is `#if XTL_IDEVICE`, not
+`canImport(Idevice)`: a module left in the shared `.build` by an earlier flagged build makes `canImport`
+true. XKit: `Sources/XKit/Debug/CoreDeviceSession.swift` (wraps `Idevice.Session`; throws `Unavailable`
+in an unflagged build). `xtool launch` (additive): with the flag and a USB device it first tries the
+CoreDevice tunnel (iOS 17+): mounts the DDI from the Darwin SDK if needed, launches through process control
+(arguments passed on); if the tunnel can't open (iOS < 17) it falls back to the lockdown debugserver as
+before. New `--debug [--debug-port N]`: launch suspended, serve debugserver on 127.0.0.1, print the lldb
+commands, run until Ctrl-C. **Not run against a device yet.** Wi-Fi devices still take the old path.
+
+- swift-idevice is now built like swift-rcodesign (own Rust crate, narrow C API); see its README and
+  `docs/handoff.md`. On Windows it ships **`swift_idevice.dll`, which must sit next to xtool.exe**
+  (copy it from `../swift-idevice/out/CIdeviceBinary.artifactbundle/x86_64-unknown-windows-msvc/`):
+  two Rust staticlibs (it and swift-rcodesign) in one exe fail with duplicate std symbols.
+- History: wrapping upstream's `idevice-ffi` directly clashed with libimobiledevice's libplist
+  (header in one module, `plist_*` symbols at link); that design is gone.
+- Device test 2026-12-09 (iPhone13,3, build 24B156, USB, Windows): `IdeviceSpike list` sees it;
+  `--udid … info` opens the CoreDevice tunnel (RSD v7, 85 services); `mount` reports a DDI already
+  mounted; `launch com.apple.Preferences` → pid. Then through `xtool launch` and `--debug`, below.
+- **`xtool launch --debug` verified 2026-12-09** (same phone, iOS 27.2.1 per debugserver, USB, Windows, the
+  Swift 6.4.3 toolchain's lldb): launched suspended, bridge on 127.0.0.1; lldb attached (stopped in
+  `dyld\`_dyld_start`), a breakpoint on `ContentView.body.getter` hit at `ContentView.swift:5:9` with source,
+  backtrace into SwiftUICore and `frame variable`; detach let the app run on. Windows lldb needs
+  `platform select remote-ios` and `process connect -p gdb-remote …` (the host platform's own process plugin
+  answers "remote connections are not supported"); the printed hints now say so (they work on any host).
+  In `lldb -b` the attach after `process connect` never runs (sync mode waits for a stop event of pid 0);
+  interactive or piped commands work. Slow: no on-disk shared cache (no "iOS DeviceSupport" on Windows), so
+  libobjc etc. are read from device memory; the breakpoint took ~1–2 min to hit the first time.
+- Speed, measured 2026-12-09 (time from `continue` to the breakpoint in `ContentView.body`): default
+  106 s; `settings set target.memory-module-load-level partial` 8.5 s; `minimal` 8.5 s. Even the default
+  only shows `SwiftUICore\`<redacted> + N` for system frames (names are stripped in memory), so `partial`
+  loses only the offset; the printed hints now include it. Real system symbol names need the device's
+  dyld shared cache (`com.apple.dt.remoteFetchSymbols` over RSD: `DSCFilePaths` request, one reply per file
+  with `filePath` and `fileTransfer.expectedLength`, then file N on HTTP/2 stream 2(N+1); the `idevice`
+  crate has the stream primitive, `iter_file_chunks`) plus something that lets lldb on Windows use it
+  (it reads extracted dylibs via `platform select remote-ios --sysroot`; no DSC reading off macOS).
+  pymobiledevice3 implements the fetch but is GPL-3.0: protocol only, no code.
+- Not done: Wi-Fi (remote pairing) in xtool; `dev run --debug`; shared-cache symbols for lldb on Windows;
+  Linux/macOS `.so`/`.dylib`; packaging the DLL with the Windows build.
+
+## libimobiledevice strings (SwiftyMobileDevice, 2026-12-09)
+
+`xtool devices` with an iPhone attached died with STATUS_HEAP_CORRUPTION (0xC0000374) in
+`LockdownClient.deviceName()`: `CAPI.getString` wraps the malloc'd C string in
+`String(bytesNoCopy:…, freeWhenDone: true)`, and Foundation on Windows releases that with `_aligned_free`.
+`Windows/patches/SwiftyMobileDevice.patch` adds `CAPI.takeString` (Windows: copy, then `free`; elsewhere the
+original call) and uses it there and in `InstallationProxyClient`'s error. `Data(bytesNoCopy:…,
+deallocator: .free)` is fine. Verified: `xtool devices` lists the phone.
+- Also fixed for `XTL_CI=1`: `BuildSessionManager`'s Windows `setenv` used the deprecated `getenv`.
+
+## Install and launch on the device (2026-12-09)
+
+End to end on Windows with an iPhone 12 Pro (iOS build 24B156) over USB and a free Apple ID:
+`auth login` (password + 2FA) → `dev run -u <udid>` (build, provisioning incl. revoking two old certificates
+at the user's OK, signing, packaging, upload, install, verify; exit 0) → after the user trusted the
+developer on the phone, `launch -u <udid> --usb XTL-<team>.com.example.HelloWin2` (exit 0; the user
+confirmed the app opened on the phone). As on Linux,
+`dev run` doesn't launch on a device, and the installed bundle ID carries xtool's `XTL-<team>.` prefix
+(`ProvisioningIdentifiers`), so `launch com.example.HelloWin2` fails with "expected integer PID".
+
+Fixes on the way:
+- `ProcessZIPCompressor` (upstream TODO for Windows): no zip/unzip on Windows → the system's bsdtar
+  (`%SystemRoot%\System32\tar.exe`; Git's GNU tar reads `C:` as a host): `--format zip --options
+  zip:compression=store` (= `zip -0`, links kept like `-y`) and `-x -f … -C` (creates the directory first).
+  `-a` doesn't know `.ipa`, hence `--format`. Entries get mode 0666 (no x bit); installd accepted the app.
+- SwiftyMobileDevice: device paths went through `URL.withUnsafeFileSystemRepresentation`, which on Windows
+  yields `\PublicStaging`. New `URL.withDevicePath` (Windows: `path`, POSIX; elsewhere unchanged) in AFC,
+  installation_proxy, mobile_image_mounter and debugserver (in `Windows/patches/SwiftyMobileDevice.patch`).
+- libimobiledevice from vcpkg (MSVC): `include/endianness.h` compares `le64toh` against `__LITTLE_ENDIAN`
+  but the 16/32-bit macros against `__BIG_ENDIAN`; MSVC defines no `__BYTE_ORDER`, so every 64-bit field
+  was byte-swapped. AFC headers are 64-bit LE → the device closed the connection (`recv returned 0`,
+  `AFC_E_MUX_ERROR`, shown by xtool as `muxError` after "Connecting 100%"). Overlay port
+  `Windows/vcpkg-ports/libimobiledevice` adds `-D__LITTLE_ENDIAN__` on WIN32. Isolated with a C test on the
+  vcpkg libraries and cross-checked with the Rust `idevice` crate (AFC fine over the same AMDS).
+  Worth reporting to vcpkg/libimobiledevice (not done: user's decision).
+
+Open:
+- `auth login` printed "Logged in." and saved the token, but the process didn't exit (left running until
+  killed). Not investigated; suspect an event loop/thread (NIO, anisette WebSocket) kept alive on Windows.
+- First `auth login` attempt: GSA answered HTTP 503 on the re-auth after 2FA; a retry minutes later worked
+  without asking for a code (Apple-side, same code path on every platform).
+- Processes xtool or the agent start get a hidden console here; to log in, the user ran it themselves.
+
+## Resource compilers: actool, ibtool, momc (2026-12-09)
+
+Xcode's `actool` (asset catalogs), `ibtool` (storyboards/XIBs) and `momc` (Core Data models) are closed
+and macOS-only. SweetPad (sweetpad-dev/sweetpad, MIT OR Apache-2.0, Rust) has reimplementations that
+speak Xcode's command lines. They are built standalone in
+`C:\Users\expo\projects\research\resource-tools`: one binary, dispatched by its name, copied as
+`actool.exe`, `ibtool.exe` and `momc.exe` into `<SDK>/toolset/bin` (provenance and steps in its README).
+The SweetPad code is unchanged except `localtime_s` in momc and a minimal `sweetpad-lib` without its
+Unix-only modules. xtool's code is unchanged: swift-build finds the tools by name on its executable search
+path (`toolset/bin` via `__XCODE_BUILT_PRODUCTS_DIR_PATHS`), as it would on Linux.
+
+On Windows swift-build needed fixes for that (`Windows/patches/swift-build.patch`):
+- `__XCODE_BUILT_PRODUCTS_DIR_PATHS` was split at `:`, so `C:/…/toolset/bin` fell apart and nothing was
+  found there (also why `actool` was looked up as `<project>\actool`). Now `Path.pathEnvironmentSeparator`.
+- `StackedSearchPath.lookup("actool")` doesn't find `actool.exe`: it tries `<name>.exe` too, for names
+  without an extension.
+- `discoveredIbtoolToolInfo` reads the key `com.apple.<basename>.version`; with `actool.exe` that was
+  `com.apple.actool.exe.version` ("The data is missing"). The `.exe` is dropped.
+- `momc`'s generated-file discovery calls `prependingPrivatePrefixIfNeeded` (macOS `/private` symlinks),
+  whose `AbsolutePath("/private")!` traps on Windows. Identity there.
+- Found on the way, not resource-specific: the Touch task (`cmd /c copy /b <abs path> +,,`) touches a file
+  only when the working directory is its own; from elsewhere it writes a copy into the working directory
+  (the project root), and for a directory, a bundle here, it copies every file in it there, flat, with
+  the original times. That is where the stray `Info.plist`, `PkgInfo`, the app binary and `Assets.car` in
+  the project roots after clean builds came from (also in HelloWin/HelloWin2 from earlier builds). Found by
+  putting directories with those names in the project root: Touch failed with "Access is denied".
+  Now `powershell -NoProfile -NonInteractive -EncodedCommand` with
+  `Get-Item -LiteralPath … | LastWriteTime = Get-Date` (`touch -c` for files and directories; encoded,
+  so no path needs quoting).
+
+Verified (build only, clean and incremental), `C:\Users\expo\xtool-sdk-debug\apps`:
+- HelloAssets: a color set → `Assets.car` in the package's resource bundle.
+- HelloResources: color set + `Main.storyboard` + `Model.xcdatamodeld` (entity `Note`, class codegen) →
+  `Assets.car`, `Main.storyboardc` (`Info.plist`, two nibs), `Model.momd` (`Model.mom`,
+  `VersionInfo.plist`), and the Swift that momc generated for `Note` compiles. Its `ContentView` loads all
+  three (`Color("Accent", bundle: .module)`, `UIStoryboard(name: "Main", bundle: .module)`, an in-memory
+  `NSPersistentContainer` inserting a `Note`) for the on-device check, not done yet.
+
+Also from SweetPad, same binary: `mapc` (Core Data mapping models) and `xcstringstool` (String Catalogs,
+`.xcstrings`; PetNote-oss needs it).
+
+How close SweetPad's output is to Xcode's is not measured here. The alternative, if it falls short, is
+nomac (Apache-2.0, Swift, with a clean-room statement), which reports its own output as identical to
+Xcode's for 54/99 catalogs, 457/588 storyboards and 11/11 Core Data models.
+
+## Real Xcode projects (2026-12-09)
+
+Downloaded open-source apps (`C:\Users\expo\xtool-sdk-debug\apps`), built with `xtool dev build` from the
+`.xcodeproj` (xtool 2.x converts it to a PIF itself):
+
+- **sindresorhus/Blear** (MIT; app + Action Extension, two asset catalogs, package `Defaults`, a SwiftLint
+  script phase). Fixed on the way:
+  - XcodeProj fork (`Windows/patches/XcodeProj.patch`), **not Windows-specific**: Xcode 26 writes
+    `dstSubfolder = PlugIns;` instead of `dstSubfolderSpec = 13;`; `XCProjEncoder` read only the latter, so the
+    copy phase became "absolute" and the extension was embedded at `/Action Extension.appex` (an assertion
+    here; on Linux a copy to the file system root). Now the named form maps to the same `SubFolder`; names
+    with no numeric equivalent (`Product`, `None`, `Other`, unknown) are rejected instead of guessed.
+  - swift-build: the script file is `Script-<originalObjectID>.sh`, and xtool's generated phase IDs look like
+    `<target>::PHASE:0`; `:` is not allowed in Windows file names ("Invalid argument (22)"). Windows maps
+    `<>:"/\|?*` to `_` in that file name only.
+  - swift-build: script phases run `/bin/sh -c <script>`; there is no `/bin/sh` on Windows. Now `sh.exe` from
+    PATH, else `%ProgramFiles%\Git\usr\bin\sh.exe` (Git for Windows), with the script path in `/` form (sh
+    reads `\` as an escape); `/bin/sh` as before when neither exists.
+  - **Blocked** by the Swift 6.4.3 Windows toolchain (`+Asserts`): swift-frontend asserts in SILGen
+    (`!E->getType()->hasLValueType() && "l-values must be emitted with emitLValue"`, SILGenExpr.cpp:7606) on
+    `Defaults.swift:314`, a parameter-pack closure (`(repeat self[each keys])`). A compiler bug, not the port;
+    a toolchain without assertions, or a newer one, is the way round.
+- **XunMengWinter/PetNote-oss** (MIT; SwiftUI app + widget, Alamofire, Nuke, Mantis, a String Catalog):
+  **builds** (`xtool/mymx.app`, 23 MB: widget in `PlugIns`, `Assets.car`, en/ja/zh-Hans/zh-Hant strings,
+  Alamofire/Mantis bundles). Fixed on the way:
+  - `xcstringstool` from SweetPad (see above); swift-build ran its `--dry-run` with the bare name from the
+    xcspec, resolved against the working directory. `XCStringsCompiler` now resolves `commandLine[0]` on the
+    executable search paths, as its own `generate-symbols` path already did (all platforms; Linux had the
+    same failure).
+  - CopyStringsFile: encoding detection exists only `#if canImport(Darwin)` (NSString), so every `.strings`
+    without `--inputencoding` failed ("could not detect encoding"; Linux too). Windows branch: UTF-32/UTF-16
+    byte-order marks, else valid UTF-8.
+  - The Windows toolchain is `+Asserts`, and two of its self-checks abort on valid code: debug-type
+    round-tripping (Mantis: `Failed to reconstruct type … sil_box_type { var CGFloat }`, IRGenDebugInfo) and
+    TBD-vs-IR validation (PetNote: dynamic-replacement symbols of property wrappers). xtool adds
+    `-Xfrontend -disable-round-trip-debug-types -Xfrontend -validate-tbd-against-ir=none` for Darwin targets on
+    a Windows host (`BuildCoordinator`); text-based stubs are off anyway.
+  - Planning took ≈15 min the first time with the Debug build of xtool (swift-build's
+    `BuildDescription.construct`, checked with lldb: progressing, not stuck); later builds plan in seconds.
+    The user wants the Debug build while debugging.
+  - **Installed on the iPhone** with `dev run` (app + widget, free account), after two more fixes:
+    - Provisioning first failed with "An Application Group with Identifier
+      'group.XTL-<team>.pet.zzz.loveoss' is not available"; the retry found the group and went on (it had
+      been created; Apple-side or a lost response, same code on every platform; not investigated further).
+    - installd rejected the widget: "A valid provisioning profile for this executable was not found"
+      (0xe8008015). Its profile was right, but its signature still carried the build's entitlements
+      (`group.pet.zzz.loveoss`, no `application-identifier`). xtool scopes entitlements by bundle path
+      (`PlugIns/PetWidgetExtension.appex`); apple-bundles names nested bundles by their file-system relative
+      path, `PlugIns\PetWidgetExtension.appex` on Windows, so the scope never matched. swift-rcodesign's FFI
+      (`entitlement_scope`, `Windows/patches/swift-rcodesign.patch`) now spells scopes with `\` on Windows;
+      rebuild with `Windows/build-rcodesign.sh`. Checked by `dev build --sign` + reading the widget's
+      signature entitlements, then installed.
+    Any app with an extension (widget, share/action extension) was affected; HelloWin2 had none.
+    The user opened PetNote on the phone: it works (2026-12-09).
+
+## Decisions
+
+- xtool 2.x (`pre/2.x`), not 1.x: superset of `main`, what will ship.
+- Linux HTTP stack (NIO) on Windows, not URLSession: only way to keep every Linux behaviour.
+- Nothing disabled: unxip and CombineSchedulers were briefly gated off, then ported instead.
+- Publishing (open source): not done; needs the user's choice of name, GitHub account, and how to handle
+  commit e-mails (use a GitHub noreply address in public history).
