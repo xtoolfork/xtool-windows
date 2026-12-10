@@ -20,7 +20,7 @@ extension SwiftPMBuildDescriber {
         )
         let extensions = try (schema.extensions ?? []).map { ext in
             let product = try libraryProduct(in: project, matching: ext.product)
-            return ProjectProduct(
+            var extensionProduct = ProjectProduct(
                 packageProduct: product,
                 isExtension: true,
                 bundleID: ext.bundleID ?? "\(app.bundleID).\(product.name.withoutSuffix("-product"))",
@@ -29,8 +29,20 @@ extension SwiftPMBuildDescriber {
                 iconPath: nil,
                 entitlementsPath: ext.entitlementsPath,
             )
+            extensionProduct.isExtensionKit = Self.declaresExtensionKit(
+                infoAt: URL(fileURLWithPath: ext.infoPath, relativeTo: self.project.base.rootDirectory)
+            )
+            return extensionProduct
         }
         return [app] + extensions
+    }
+
+    /// An ExtensionKit extension declares `EXAppExtensionAttributes`; a Foundation one, `NSExtension`.
+    private static func declaresExtensionKit(infoAt url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return false }
+        return plist["EXAppExtensionAttributes"] != nil
     }
 
     private func libraryProduct(in project: XPIF.Project, matching expected: String?) throws -> XPIF.Target {
@@ -58,6 +70,8 @@ struct ProjectProduct {
     var resources: [String]
     var iconPath: String?
     var entitlementsPath: String?
+    /// Built as an ExtensionKit extension and embedded in `Extensions/` instead of `PlugIns/`.
+    var isExtensionKit = false
 
     var targetName: String { "\(product)-\(isExtension ? "Extension" : "App")" }
 

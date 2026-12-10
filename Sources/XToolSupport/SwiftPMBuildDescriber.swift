@@ -104,18 +104,24 @@ struct SwiftPMBuildDescriber {
                 destinationSubfolder: .resources
             )))
         }
-        if !extensions.isEmpty {
+        let foundationExtensions = extensions.filter { !$0.isExtensionKit }
+        let extensionKitExtensions = extensions.filter(\.isExtensionKit)
+        for (group, suffix, destination) in [
+            (foundationExtensions, "extensions", XPIF.CopyFilesBuildPhase.DestinationSubfolder.plugins),
+            (extensionKitExtensions, "extensionkit-extensions", .buildSetting("$(EXTENSIONS_FOLDER_PATH)")),
+        ] where !group.isEmpty {
             phases.append(.copyFiles(.init(
-                common: .init(id: "\(id):extensions", files: extensions.map { ext in
+                common: .init(id: "\(id):\(suffix)", files: group.map { ext in
                     .init(id: "\(id):embed:\(ext.product)", ref: .targetProduct(id: ext.targetGUID),
                           removeHeadersOnCopy: true)
                 }),
-                destinationSubfolder: .plugins
+                destinationSubfolder: destination
             )))
         }
         return XPIF.Target(
             id: id,
-            productType: product.isExtension ? .appExtension : .application,
+            productType: product.isExtensionKit ? .extensionKitExtension
+                : product.isExtension ? .appExtension : .application,
             name: product.targetName,
             productName: "\(product.product).\(product.isExtension ? "appex" : "app")",
             approvedByUser: true,
@@ -156,6 +162,11 @@ struct SwiftPMBuildDescriber {
             // SwiftPM selects swiftc as the linker driver, but Swift Build's extension
             // product type passes -fapplication-extension, which requires clang.
             settings[single: "LINKER_DRIVER"] = "clang"
+            if product.isExtensionKit {
+                // Its Info.plist already declares EXAppExtensionAttributes (that's how it was
+                // recognized), so don't derive them from code with exutil, which xtool's SDK lacks.
+                settings[single: "EX_DISABLE_APPEXTENSION_ATTRIBUTES_GENERATION"] = "YES"
+            }
             settings[.LD_RUNPATH_SEARCH_PATHS, .iOS] = [
                 "$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",
             ]
