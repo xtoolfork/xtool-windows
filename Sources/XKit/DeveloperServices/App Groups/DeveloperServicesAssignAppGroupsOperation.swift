@@ -50,7 +50,21 @@ public struct DeveloperServicesAssignAppGroupsOperation: DeveloperServicesOperat
             name: name,
             groupID: groupID
         )
-        return try await client.send(request)
+        do {
+            return try await client.send(request)
+        } catch {
+            // An app and its extensions are provisioned concurrently, each with this operation, so when
+            // they share a new group, all of them miss it in `existingGroups` and all but the first fail
+            // to create it ("An Application Group with Identifier '...' is not available"). Use the group
+            // the winner created.
+            let current = try await client.send(DeveloperServicesListAppGroupsRequest(
+                platform: .iOS, teamID: xcodeAuthData.teamID
+            ))
+            if let created = current.first(where: { ProvisioningIdentifiers.sanitize(groupID: $0.groupID) == sanitized }) {
+                return created
+            }
+            throw error
+        }
     }
 
     public func perform() async throws -> [DeveloperServicesAppGroup.GroupID] {
