@@ -159,7 +159,21 @@ public actor BuildCoordinator {
         // Same for checking the TBD against the IR ("symbol … is in generated IR file, but not in TBD file",
         // dynamic-replacement symbols of property wrappers): text-based stubs are off anyway
         // (SUPPORTS_TEXT_BASED_API=NO above).
+        // Likewise the AST verifier, which only compilers with assertions run (it asserts on valid code too:
+        // "LocalDiscriminator is set multiple times" for a `{ $binding in ... }` ForEach closure, Ice Cubes);
+        // skipping it also matches Xcode's compiler and saves time.
         targetSwiftFlags += " -Xfrontend -disable-round-trip-debug-types -Xfrontend -validate-tbd-against-ir=none"
+        targetSwiftFlags += " -Xfrontend -disable-ast-verifier"
+        // Build speed. SDK modules (Foundation, UIKit, ...) only depend on the SDK and the flags, which are
+        // in their hashed names, so share them between projects as Xcode's global DerivedData does instead
+        // of precompiling them again (minutes) in every project's xtool/.xtool-tmp.
+        overrides["SDK_EXPLICIT_MODULES_OUTPUT_PATH"] = XToolCache.directory
+            .appending(path: "SDKExplicitPrecompiledModules").path
+        // Nothing reads the index store the compilers write on the side; XTL_INDEX_STORE=1 keeps it
+        // (e.g. for an editor that reads it).
+        if ProcessInfo.processInfo.environment["XTL_INDEX_STORE"] != "1" {
+            overrides["COMPILER_INDEX_STORE_ENABLE"] = "NO"
+        }
         #endif
         #endif
 
