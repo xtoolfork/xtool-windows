@@ -167,29 +167,30 @@ struct DevBuildCommand: AsyncParsableCommand {
             }
         }
 
-        let finalURL: URL
-        if ipa {
-            @Dependency(\.zipCompressor) var compressor
-            finalURL = url.deletingPathExtension().appendingPathExtension("ipa")
-            let tmpDir = try TemporaryDirectory(name: "Payload")
-            let payloadDir = tmpDir.url
-            try FileManager.default.moveItem(at: url, to: payloadDir.appendingPathComponent(url.lastPathComponent))
-            let ipaURL = try await compressor.compress(directory: payloadDir) { progress in
-                if let progress {
-                    let percent = Int(progress * 100)
-                    d.out.print("\rPackaging... \(percent)%", terminator: "")
-                } else {
-                    d.out.print("\rPackaging...", terminator: "")
-                }
-            }
-            d.out.print()
-            try? FileManager.default.removeItem(at: finalURL)
-            try FileManager.default.moveItem(at: ipaURL, to: finalURL)
-        } else {
-            finalURL = url
-        }
+        let finalURL = ipa ? try await Self.packageIPA(app: url) : url
 
         d.out.print("Wrote to \(finalURL.path)")
+    }
+
+    /// Moves `app` into the `Payload/` of an .ipa next to it; returns the .ipa.
+    static func packageIPA(app url: URL) async throws -> URL {
+        @Dependency(\.zipCompressor) var compressor
+        let finalURL = url.deletingPathExtension().appendingPathExtension("ipa")
+        let tmpDir = try TemporaryDirectory(name: "Payload")
+        let payloadDir = tmpDir.url
+        try FileManager.default.moveItem(at: url, to: payloadDir.appendingPathComponent(url.lastPathComponent))
+        let ipaURL = try await compressor.compress(directory: payloadDir) { progress in
+            if let progress {
+                let percent = Int(progress * 100)
+                d.out.print("\rPackaging... \(percent)%", terminator: "")
+            } else {
+                d.out.print("\rPackaging...", terminator: "")
+            }
+        }
+        d.out.print()
+        try? FileManager.default.removeItem(at: finalURL)
+        try FileManager.default.moveItem(at: ipaURL, to: finalURL)
+        return finalURL
     }
 }
 
@@ -224,6 +225,18 @@ struct DevRunCommand: AsyncParsableCommand {
     }
 
     @Option(help: .hidden) var xloadPath: String?
+
+    @Flag(help: "Launch the app on the device after installing it")
+    var launch = false
+
+    @Flag(help: ArgumentHelp(
+        "Launch suspended and serve debugserver on 127.0.0.1 for lldb (implies --launch)",
+        discussion: "iOS 17+ over USB, xtool built with XTL_IDEVICE=1. `xtool dev vscode` sets up F5 for it."
+    ))
+    var debug = false
+
+    @Option(help: "The port for --debug (default: any free port)")
+    var debugPort: UInt16?
 
     #if os(macOS)
     var triple: String? {
@@ -294,8 +307,9 @@ struct DevRunCommand: AsyncParsableCommand {
             d.out.print()
         }
 
+        let bundleID: String
         do {
-            try await installer.install(
+            bundleID = try await installer.install(
                 app: output.url,
                 udid: client.udid,
                 lookupMode: .only(client.connectionType),
@@ -306,6 +320,13 @@ struct DevRunCommand: AsyncParsableCommand {
         } catch {
             d.out.print("\nError: \(error)")
             throw ExitCode.failure
+        }
+
+        if launch || debug {
+            // end the install progress display before the launch output
+            await installDelegate.finish()
+            d.out.print()
+            try await LaunchCommand.launch(client: client, bundleID: bundleID, debug: debug, debugPort: debugPort)
         }
     }
 
@@ -324,6 +345,10 @@ struct DevRunCommand: AsyncParsableCommand {
             throw ValidationError("`--watch` is only supported with the debug configuration")
         }
 
+        if (launch || debug) && simulator {
+            throw ValidationError("`--launch` and `--debug` are for devices; the simulator launches by itself")
+        }
+
         if xloadPath != nil && !watch {
             throw ValidationError("`--xload-path` requires `--watch`")
         }
@@ -338,6 +363,9 @@ struct DevCommand: AsyncParsableCommand {
             DevXcodeCommand.self,
             DevBuildCommand.self,
             DevRunCommand.self,
+            DevTestCommand.self,
+            DevUploadCommand.self,
+            DevVSCodeCommand.self,
             DevBSPCommand.self,
         ],
         defaultSubcommand: DevRunCommand.self

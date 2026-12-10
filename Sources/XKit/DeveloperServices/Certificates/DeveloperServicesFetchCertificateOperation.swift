@@ -54,7 +54,7 @@ public struct DeveloperServicesFetchCertificateOperation: DeveloperServicesOpera
                 _type: .certificates,
                 attributes: .init(
                     csrContent: csr.pemString,
-                    certificateType: .init(.development)
+                    certificateType: .init(context.distribution ? .distribution : .development)
                 )
             )))
         )
@@ -89,14 +89,15 @@ public struct DeveloperServicesFetchCertificateOperation: DeveloperServicesOpera
             }
         }
         let signingInfo = try await createCertificate()
-        signingInfoManager[self.context.auth.identityID] = signingInfo
+        signingInfoManager[self.context.signingInfoKey] = signingInfo
         return signingInfo
     }
 
     public func perform() async throws -> SigningInfo {
         let certificates = try await context.developerAPIClient.certificatesGetCollection().ok.body.json.data
+            .filter { context.isOwnKind($0) }
 
-        guard let signingInfo = signingInfoManager[self.context.auth.identityID] else {
+        guard let signingInfo = signingInfoManager[self.context.signingInfoKey] else {
             return try await self.replaceCertificates(certificates, requireConfirmation: true)
         }
 
@@ -118,4 +119,15 @@ public struct DeveloperServicesFetchCertificateOperation: DeveloperServicesOpera
         }
     }
 
+}
+
+extension SigningContext {
+    /// Whether `certificate` is of the kind this context signs with; the others are left alone.
+    func isOwnKind(_ certificate: DeveloperServicesCertificate) -> Bool {
+        guard let type = certificate.attributes?.certificateType?.value1 else { return !distribution }
+        switch type {
+        case .distribution, .iosDistribution: return distribution
+        default: return !distribution
+        }
+    }
 }

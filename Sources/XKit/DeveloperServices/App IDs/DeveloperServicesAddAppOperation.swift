@@ -205,12 +205,13 @@ public struct DeveloperServicesAddAppOperation: DeveloperServicesOperation {
             teamID: .init(rawValue: teamID),
             bundleID: newBundleID
         )
-        // set get-task-allow to YES, required for dev certs
+        // get-task-allow: YES, required for dev certs; NO for the App Store, which rejects debuggable builds
+        let getTaskAllowValue = !context.distribution
         try entitlements.updateEntitlements { ents in
             if let getTaskAllow = ents.firstIndex(where: { $0 is GetTaskAllowEntitlement }) {
-                ents[getTaskAllow] = GetTaskAllowEntitlement(rawValue: true)
+                ents[getTaskAllow] = GetTaskAllowEntitlement(rawValue: getTaskAllowValue)
             } else {
-                ents.append(GetTaskAllowEntitlement(rawValue: true))
+                ents.append(GetTaskAllowEntitlement(rawValue: getTaskAllowValue))
             }
         }
 

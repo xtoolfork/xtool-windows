@@ -22,6 +22,8 @@ extension ProvisioningIdentifiers {
     }
 
     static func identifier(fromSanitized sanitized: String, context: SigningContext) -> String {
+        // An App Store build must carry the bundle ID of its App Store Connect app.
+        if context.distribution { return sanitized }
         let uuid = context.auth.identityID.split(separator: "-")[0].uppercased()
         return "\(Self.idPrefix)\(uuid).\(sanitized)"
     }

@@ -18,6 +18,9 @@ public struct SigningContext: Sendable {
 
     public var auth: DeveloperAPIAuthData
     public var targetDevice: TargetDevice?
+    /// Sign for the App Store (TestFlight) with a distribution certificate and App Store profiles,
+    /// instead of for development on registered devices. Needs a paid team.
+    public var distribution = false
 
     public var developerAPIClient: DeveloperAPIClient {
         DeveloperAPIClient(auth: auth)
@@ -25,10 +28,17 @@ public struct SigningContext: Sendable {
 
     public init(
         auth: DeveloperAPIAuthData,
-        targetDevice: TargetDevice? = nil
+        targetDevice: TargetDevice? = nil,
+        distribution: Bool = false
     ) {
         self.auth = auth
         self.targetDevice = targetDevice
+        self.distribution = distribution
+    }
+
+    /// Where the signing identity of this kind is kept: development and distribution separately.
+    var signingInfoKey: String {
+        distribution ? "\(auth.identityID).distribution" : auth.identityID
     }
 
 }

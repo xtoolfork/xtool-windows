@@ -293,10 +293,12 @@ public actor IntegratedInstaller {
     public func signInPlace(
         app: URL,
         targetDevice: SigningContext.TargetDevice? = nil,
+        distribution: Bool = false,
     ) async throws -> String {
         let context = SigningContext(
             auth: auth,
             targetDevice: targetDevice,
+            distribution: distribution,
         )
 
         let signer = AutoSigner(context: context) { certs in

@@ -70,7 +70,7 @@ public struct DeveloperServicesFetchProfileOperation: DeveloperServicesOperation
 
         try Task.checkCancellation()
 
-        let profileName = "XTL profile \(bundleID.id)"
+        let profileName = "XTL \(context.distribution ? "App Store " : "")profile \(bundleID.id)"
 
         let profiles = bundleID.relationships?.profiles?.data ?? []
         if !profiles.isEmpty {
@@ -96,13 +96,14 @@ public struct DeveloperServicesFetchProfileOperation: DeveloperServicesOperation
                         _type: .profiles,
                         attributes: .init(
                             name: profileName,
-                            profileType: .init(.iosAppDevelopment)
+                            profileType: .init(context.distribution ? .iosAppStore : .iosAppDevelopment)
                         ),
                         relationships: .init(
                             bundleId: .init(
                                 data: .init(_type: .bundleIds, id: bundleID.id)
                             ),
-                            devices: .init(data: allDevices.map {
+                            // App Store profiles name no devices
+                            devices: context.distribution ? nil : .init(data: allDevices.map {
                                 .init(_type: .devices, id: $0.id)
                             }),
                             certificates: .init(data: certs.map {
