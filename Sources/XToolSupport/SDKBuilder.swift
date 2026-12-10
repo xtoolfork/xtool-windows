@@ -159,6 +159,19 @@ struct SDKBuilder {
     private static var tar: Executable { .name("tar") }
     #endif
 
+    /// A tarball shipped with xtool (`<bin>/../share/xtool/<name>`, see Windows/package.sh), used
+    /// instead of downloading it: the Windows toolset and macros server aren't published upstream.
+    private static func bundledTarball(named name: String) -> String? {
+        #if os(Windows)
+        guard let executable = Bundle.main.executableURL else { return nil }
+        let candidate = executable.deletingLastPathComponent()
+            .appendingPathComponent("../share/xtool/\(name)").standardizedFileURL
+        return FileManager.default.fileExists(atPath: candidate.path) ? candidate.path : nil
+        #else
+        return nil
+        #endif
+    }
+
     private func fetchTarball(
         url: URL,
         destination directory: URL,
@@ -170,7 +183,8 @@ struct SDKBuilder {
             withIntermediateDirectories: false
         )
 
-        if let envOverride, let path = ProcessInfo.processInfo.environment[envOverride] {
+        if let path = envOverride.flatMap({ ProcessInfo.processInfo.environment[$0] })
+            ?? Self.bundledTarball(named: url.lastPathComponent) {
             let source = URL(fileURLWithPath: path)
             if source.dirExists {
                 d.out.print("[Copying \(displayName)] \(source.path)")

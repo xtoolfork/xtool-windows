@@ -31,12 +31,50 @@ Order: functionality first, then hardening, then release. ✅ done · 🔄 in pr
 
 | # | Item | State |
 |---|------|-------|
-| 3.1 | Commits per area (port, dev test, dev upload, CocoaPods/RN), `Package.resolved` left out | ⏳ (commit allowed) |
+| 3.1 | Commits per area (port, dev test, dev upload, CocoaPods/RN), `Package.resolved` left out | ✅ 3e42324..5a76d47 (local, not pushed) |
 | 3.2 | Own repo `xtool-windows`, private first; 14 dependency forks with `windows` branches; Package.swift on the forks; real `Package.resolved` | 🔒 the user's "yes", `gh auth login` by the user |
 | 3.3 | Windows CI (`windows-latest`: build + tests) | ⏳ after 3.2 |
 | 3.4 | README for Windows: install, first app, CocoaPods/RN, limits (no simulator) | ⏳ |
 | 3.5 | Packaged release: zip/installer with `xtool.exe`, runtime DLLs, `xtool-emulate-tool.exe`, `swift_idevice.dll`, CocoaPods shim | ⏳ |
 | 3.6 | Public | 🔒 |
+
+## 4. Universal installer
+
+Goal: a clean Windows 10/11 machine to "app on the iPhone" with one command and no building from source.
+`irm <url>/install.ps1 | iex` (or `xtool-setup.exe`, the same script) opens a console, says what it
+will install and change, asks once, then installs with progress; re-running it repairs or updates.
+
+What a user's machine needs (the build machine also needs Rust, vcpkg, the patches; users don't):
+
+| Piece | Why | How |
+|---|---|---|
+| Swift 6.4.3 toolchain | swiftc/clang compile the app; Package.swift manifests | `winget install Swift.Toolchain` (pinned version) |
+| VS Build Tools (MSVC + Windows SDK) | Swift on Windows links host code (manifests, plugins) with them | winget, `--override` with the two workloads |
+| Git for Windows | `sh` for script phases, git for packages | `winget install Git.Git` |
+| Apple Devices app (or iTunes) | Apple Mobile Device Service: USB to the iPhone (usbmuxd) | winget msstore `9NP83LWLPZ9K` |
+| Developer Mode | symlinks (SDK extraction, CocoaPods headers) | registry `AllowDevelopmentWithoutDevLicense`, admin |
+| Long paths | Xcode/RN paths past 260 chars | registry `LongPathsEnabled`, admin |
+| xtool bundle | the tool | release zip into `%LOCALAPPDATA%\xtool`, on the user PATH |
+| Darwin SDK | iOS headers, frameworks, toolset | `xtool setup`: Apple ID, Xcode.xip the user downloads (Apple's terms), `xtool sdk install` |
+| optional: Ruby 3.4 + CocoaPods + MSYS2 curl | CocoaPods projects | `-CocoaPods`: winget RubyInstaller, `gem install cocoapods`, `pacman -S curl`, `RUBYOPT` set for the user |
+| optional: Node LTS | React Native / Expo | `-ReactNative`: winget `OpenJS.NodeJS.LTS` |
+
+The xtool bundle (zip):
+`bin/xtool.exe`, `xtool-emulate-tool.exe`, `swift_idevice.dll`, the Swift runtime DLLs it was built with
+(so a different installed toolchain can't break it: 0xC0000135), the vcpkg DLLs (libimobiledevice,
+libplist, openssl, lzma, zlib), the resource compilers (actool, ibtool, momc), `share/cocoapods/` (shim, bin).
+
+| # | Item | State |
+|---|------|-------|
+| 4.1 | `Windows/package.sh`: collect the bundle (DLL closure via `llvm-readobj --coff-imports`), zip, sha256 | ✅ 172 MB zip (422 MB unpacked; xtool.exe 283 MB) |
+| 4.2 | Bundle self-contained: xtool.exe runs from a folder without env.sh (runtime + vcpkg DLLs next to it) | ✅ checked from the unzipped bundle with only System32 + Swift on PATH |
+| 4.3 | `xtool sdk install` takes the toolset (with actool/ibtool/momc) and macros server from the bundle (`share/xtool`) | 🔄 code in; a full SDK install from the bundle not run yet (it replaces the SDK) |
+| 4.4 | `xtool doctor`: checks every row above, says what is missing and the command that fixes it | ✅ |
+| 4.5 | `install.ps1`: plan → one confirmation → winget installs → admin step for Dev Mode/long paths (one UAC prompt) → bundle → PATH → `xtool doctor` → `xtool setup`; `-CocoaPods`, `-ReactNative`, `-Bundle <zip>` (local), idempotent, log file | ⏳ |
+| 4.6 | `xtool-setup.exe`: double-click wrapper of install.ps1 | ⏳ later |
+| 4.7 | Test on a clean machine: Windows Sandbox (enabling it is a system change: the user's choice) | 🔒 |
+| 4.8 | Hosting: GitHub release of the own repo; the URL in `irm …` | 🔒 after 3.2 |
+| 4.9 | React Native / Expo layer: npm `xtool-rn` (pod install with the shim, build, install, Metro) | ⏳ after 1.3 |
 
 ## Rules kept
 
