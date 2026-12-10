@@ -393,13 +393,26 @@ Downloaded open-source apps (`C:\Users\expo\xtool-sdk-debug\apps`), built with `
     'group.XTL-<team>.com.example.IceCubesApp' is not available", and passed on the retry. Twice out of
     two new groups (PetNote too), so it looks like xtool assigning a group right after creating it, before
     Apple's side has it; not Windows-specific, not investigated yet.
-  - Dependency checkouts (SwiftPM on Windows; worked around by hand for this run, not fixed in xtool):
-    - Bodega has `docs/.../!=(_:_:).json`, a name Windows can't hold: checked out sparsely without
-      `docs/` and registered in `.build/workspace-state.json` so SwiftPM keeps it.
-    - RevenueCat (purchases-ios-spm) has symlinks: `GIT_CONFIG_*` `core.symlinks=false` +
-      `core.longpaths=true` for the run, then its two directory symlinks (`CustomEntitlementComputation`
-      → `Sources`, `LocalReceiptParsing`) replaced by junctions; with symlinks off git writes them as text
-      files and SwiftPM finds no sources.
+  - Dependency checkouts: first worked around by hand, now automatic
+    (`XToolSupport/WindowsPackageCheckouts.swift`, called by `SwiftPMPIFDumper` on Windows). A fresh clone
+    of Ice Cubes builds with no manual step (5.5 min from nothing, 2026-12-10):
+    - SwiftPM runs with `GIT_CONFIG_*` `core.longpaths=true` and `core.symlinks=false` (appended to any
+      inherited `GIT_CONFIG_COUNT`; nothing global changes).
+    - Symlinks (RevenueCat: `CustomEntitlementComputation` → `Sources`, `LocalReceiptParsing`): with symlinks
+      off git writes each as a text file and SwiftPM finds no sources. Each stub is replaced by a junction
+      to the directory (no privilege needed; a copy if `mklink /J` fails) or a copy of the file, then
+      `--skip-worktree`. The target is read from the git object, not the stub, and must stay inside the
+      checkout. git can leave stubs read-only; the attribute is cleared first.
+    - Paths Windows can't hold (Bodega: `docs/.../!=(_:_:).json`; also `<>:"|?*`, control characters,
+      trailing dot/space, reserved device names, `.git`/`git~N` spellings): git won't check out such a
+      commit. The checkout is made again from SwiftPM's repository cache, sparsely without exactly those
+      paths (`core.protectNTFS=false` only for that checkout: the paths it would refuse are never written),
+      and recorded in `.build/workspace-state.json`, replacing the partial entry SwiftPM leaves, so SwiftPM
+      keeps it. An existing sparse checkout at the pinned revision is reused.
+    - `dump-pif` runs once; on failure, if the repair changed something, once more. SwiftPM's first error
+      (`Couldn't check out revision ...`) still shows in the output even when the retry succeeds.
+    - Foundation spells Windows paths `/C:/...` and directory URLs with a trailing `/`; both are stripped
+      before paths go to `mklink` or are compared.
     - A shell left inside a checkout makes SwiftPM fail to replace it (Win32 error 32).
   - SwiftData macros: OpenAppleMacros had none. Written (local branch `swiftdata-macros` of
     `../OpenAppleMacros`, not published): `@Model`, `@_PersistedProperty`,
