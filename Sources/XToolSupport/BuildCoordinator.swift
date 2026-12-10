@@ -246,10 +246,43 @@ public actor BuildCoordinator {
         )
     }
 
+    /// With no application in the project (a framework or library on its own), the targets to build,
+    /// as Xcode builds a project: all of them. `nil` when there is an application, or one was selected.
+    func libraryTargetGUIDs() -> [String]? {
+        if description.targetSelection != nil { return nil }
+        let targets = description.pif.workspace.projects.flatMap(\.targets).compactMap { base -> XPIF.Target? in
+            guard case let .target(target) = base else { return nil }
+            return target
+        }
+        guard !targets.isEmpty, !targets.contains(where: { $0.productType == .application }) else { return nil }
+        return targets.map(\.id.value)
+    }
+
+    /// Where each of `guids` puts its product.
+    func productURLs(of guids: [String]) async throws -> [URL] {
+        var urls: [URL] = []
+        for guid in guids {
+            let name = try await sessionManager.session.evaluateMacroAsString(
+                "FULL_PRODUCT_NAME", level: .target(guid),
+                buildParameters: buildRequest.parameters,
+                overrides: nil,
+            )
+            let directory = try await sessionManager.session.evaluateMacroAsString(
+                "TARGET_BUILD_DIR", level: .target(guid),
+                buildParameters: buildRequest.parameters,
+                overrides: nil,
+            )
+            guard !name.isEmpty else { continue }
+            urls.append(URL(filePath: directory).appending(path: name))
+        }
+        return urls
+    }
+
     func mainBuildRequest() throws -> SWBBuildRequest {
         var request = buildRequest
         if request.configuredTargets.isEmpty {
-            request.configuredTargets = [SWBConfiguredTarget(guid: try mainProductGUID())]
+            let guids = try libraryTargetGUIDs() ?? [mainProductGUID()]
+            request.configuredTargets = guids.map { SWBConfiguredTarget(guid: $0) }
         }
         return request
     }

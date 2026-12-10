@@ -2,6 +2,7 @@ import XCLIUtils
 import Foundation
 import SwiftBuild
 import XUtils
+import ArgumentParser
 
 struct ProjectBuildResult: Sendable {
     var url: URL
@@ -13,7 +14,8 @@ struct ProjectBuildOperation {
     let verbose: Bool
 
     func run() async throws -> ProjectBuildResult {
-        let (_, bundleID, installedProduct) = try await buildCoordinator.mainProductDetails()
+        let libraryTargets = await buildCoordinator.libraryTargetGUIDs()
+        let main = libraryTargets == nil ? try await buildCoordinator.mainProductDetails() : nil
 
         Signposter.track("Starting build")
 
@@ -42,8 +44,24 @@ struct ProjectBuildOperation {
         Signposter.track("Build completed")
 
         let xtoolDir = URL(filePath: "xtool").absoluteURL
-        let output = xtoolDir.appending(path: installedProduct.lastPathComponent)
         let staging = xtoolDir.appending(path: ".xtool-tmp/copy-stage")
+
+        guard let main else {
+            // Only a framework or library: copy out what was built. There is no app to sign,
+            // package, install or run, so stop here.
+            if !verbose { printProgress(100, targetName: nil, message: "Build completed.\n") }
+            for product in try await buildCoordinator.productURLs(of: libraryTargets ?? [])
+            where FileManager.default.fileExists(atPath: product.path) {
+                let output = xtoolDir.appending(path: product.lastPathComponent)
+                try FileManager.default.atomicallyCopyItem(at: product, to: output, via: staging)
+                d.out.print("Wrote to \(output.path)")
+            }
+            d.out.print("No application target in the project: nothing to sign, install or run.")
+            throw ExitCode.success
+        }
+
+        let (bundleID, installedProduct) = (main.bundleID, main.output)
+        let output = xtoolDir.appending(path: installedProduct.lastPathComponent)
         try FileManager.default.atomicallyCopyItem(at: installedProduct, to: output, via: staging)
 
         if verbose {
