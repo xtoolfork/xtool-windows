@@ -384,6 +384,55 @@ Downloaded open-source apps (`C:\Users\expo\xtool-sdk-debug\apps`), built with `
       signature entitlements, then installed.
     Any app with an extension (widget, share/action extension) was affected; HelloWin2 had none.
     The user opened PetNote on the phone: it works (2026-12-09).
+- **Ice Cubes** (Dimillian/IceCubesApp @98098b9, AGPL-3.0; Mastodon client): 13 local packages, 12
+  remote ones, app + 4 extensions (action, widgets, notifications, share), SwiftData, String Catalogs.
+  **Builds** (`dev build`, Release xtool, 3.5 min once dependencies and SDK modules were cached;
+  `Ice Cubes.app` 230 MB) with no change to its sources; only `IceCubesApp.xcconfig` from its template,
+  as its README asks. **Installed** with `dev run` (app + 4 extensions, free account). What it took:
+  - Provisioning failed again on the first run with "An Application Group with Identifier
+    'group.XTL-<team>.com.example.IceCubesApp' is not available", and passed on the retry. Twice out of
+    two new groups (PetNote too), so it looks like xtool assigning a group right after creating it, before
+    Apple's side has it; not Windows-specific, not investigated yet.
+  - Dependency checkouts (SwiftPM on Windows; worked around by hand for this run, not fixed in xtool):
+    - Bodega has `docs/.../!=(_:_:).json`, a name Windows can't hold: checked out sparsely without
+      `docs/` and registered in `.build/workspace-state.json` so SwiftPM keeps it.
+    - RevenueCat (purchases-ios-spm) has symlinks: `GIT_CONFIG_*` `core.symlinks=false` +
+      `core.longpaths=true` for the run, then its two directory symlinks (`CustomEntitlementComputation`
+      → `Sources`, `LocalReceiptParsing`) replaced by junctions; with symlinks off git writes them as text
+      files and SwiftPM finds no sources.
+    - A shell left inside a checkout makes SwiftPM fail to replace it (Win32 error 32).
+  - SwiftData macros: OpenAppleMacros had none. Written (local branch `swiftdata-macros` of
+    `../OpenAppleMacros`, not published): `@Model`, `@_PersistedProperty`,
+    `@_TransformablePersistedProperty`, `@Attribute`, `@Relationship`, `@Transient`, `@ModelActor`, and
+    `@Query`, which this SDK (Xcode 27) declares as a macro in `_SwiftData_SwiftUI`, no longer a property
+    wrapper. Clean-room from the `.swiftinterface` contracts; fixtures in `IntegrationTests/SwiftData`
+    type-check against the iOS SDK, but comparing with Apple's expansions needs `run.sh` on a Mac.
+    Not yet: `#Unique`, `#Index`, model subclassing.
+  - `#Predicate`/`#Expression`: the Windows toolchain's own FoundationMacros is built for
+    swift-corelibs and expands to `FoundationEssentials.Predicate`; the iOS SDK has `Foundation.Predicate`.
+    The same swift-foundation sources (Apache-2.0, e190e15, unmodified) are now built into
+    OpenAppleMacrosServer with `FOUNDATION_FRAMEWORK` + `FOUNDATION_SINGLE_MODULE`, as Apple's
+    Foundation does, plus a `FoundationMacros` plugin stub so swiftc asks our server first. Probably
+    the same on Linux.
+  - The toolchain's AST verifier (asserts only) aborted on a `ForEach($items) { $item in ... }` closure
+    ("LocalDiscriminator is set multiple times"): `-Xfrontend -disable-ast-verifier`
+    (`BuildCoordinator`, Windows), which is what compilers without assertions, Xcode's included, do anyway.
+  - Installed by hand into the SDK until there's an OAM release: the new `OpenAppleMacrosServer.exe`
+    (v1.4.1 kept as `~/.config/xtool/OpenAppleMacrosServer-v1.4.1.exe.bak`) and empty
+    `toolset/plugins/{SwiftDataMacros,FoundationMacros}.dll`.
+
+## Build speed (2026-12-09)
+
+Test machine: i3-1315U (2 performance + 4 efficiency cores, 8 threads), 16 GB, NVMe; a Mac with Apple
+silicon compiles several times faster, so absolute times here are not comparable to Xcode's.
+- xtool itself: use a Release build (`swift build -c release`); the Debug build plans a fresh project for
+  ~15 minutes (PetNote), mostly in unoptimized swift-build.
+- `BuildCoordinator` (Windows only): SDK modules go to one shared cache,
+  `%LOCALAPPDATA%\xtool\SDKExplicitPrecompiledModules` (`SDK_EXPLICIT_MODULES_OUTPUT_PATH`), instead of
+  every project's DerivedData, like Xcode's global DerivedData; and `COMPILER_INDEX_STORE_ENABLE=NO`, since
+  nothing reads the index store (`XTL_INDEX_STORE=1` keeps it).
+- Windows Defender exclusions for the SDK, the build folders and swift-frontend/clang/xtool (user's
+  machine setting, not part of xtool).
 
 ## Decisions
 
