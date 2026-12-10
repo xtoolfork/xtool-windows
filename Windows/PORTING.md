@@ -483,9 +483,80 @@ used as a test set. Native ones all build with `xtool dev build`:
   - Not covered: App Clips (no `xtool.yml` notion), build settings per extension (kxbuild's templates set
     e.g. `ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME`), signing of each type (a free account can't
     sign Network Extension, Family Controls, credential provider, App Clip).
-- Not native, not done yet: React Native, Flutter, Kotlin Multiplatform, CocoaPods template (need their own
+- Not native, not done yet (CocoaPods and React Native since: see below): Flutter, Kotlin Multiplatform (need their own
   tool to generate the Xcode project / Pods, then xtool builds it); .NET MAUI (built by `dotnet`), Unity and
   Godot (export an Xcode project from their editor first), Expo.
+
+## CocoaPods and React Native (2026-12-10)
+
+CocoaPods runs on Windows (RubyInstaller 3.4 + `gem install cocoapods`, MSYS2's libcurl via
+`pacman -S mingw-w64-ucrt-x86_64-curl`) with `Windows/cocoapods/xtool_cocoapods_windows.rb` loaded
+first: `set RUBYOPT=-rC:/path/to/xtool/Windows/cocoapods/xtool_cocoapods_windows.rb`. Then
+`pod install` as usual and `xtool dev build` next to the `.xcworkspace` (with an `xtool.yml` of
+`version: 1`). What the shim fixes:
+
+- The cache lock (deleted while open; Windows can't) and the cache copy (`rsync`; Windows has none).
+- Generated embed scripts: `/usr/bin/codesign` → `codesign` (xtool's, on the script PATH), `rev` → `awk`.
+  xtool emulates `rsync` for these scripts (`EmulatedTools+Rsync.swift`) and skips static archives in
+  `codesign`.
+- `xcodebuild -version`: answered from the SDK's iPhoneOS platform version.
+- `curl -o /dev/null -w '%{http_code}'` through cmd.exe (quotes kept, no /dev/null): React Native's
+  check for the prebuilt Hermes returned `'200'` and fell back to building Hermes from source.
+- `node -p require.resolve(...)` paths `C:\...` spliced into JavaScript strings: given as `C:/...`.
+- Ruby's `Dir.glob` and `Dir.children` fail past 260 characters even with long paths enabled and a
+  long-path-aware ruby.exe. Pod file lists use Find and a glob fallback; React Native's prebuilt
+  `ReactNativeDependencies.xcframework` still nests too deep, so on Windows build those from source:
+  `set RCT_USE_RN_DEP=0` (folly, glog, boost, ... from their podspecs).
+- Pod prepare scripts (glog's `configure`): `Windows/cocoapods/bin` has `xcrun` (`-find`,
+  `--show-sdk-path`, run), `xtool-ios-cc` (the Swift toolchain's clang with `-target arm64-apple-ios`
+  and `ld64.lld` from the SDK) and `ld`; the shim puts it first on PATH.
+- Tarball pods (hermes-engine) with framework symlinks: Windows' bsdtar, which creates real symlinks;
+  Git's MSYS tar can't link to a file later in the archive.
+- `command -v TOOL` (a shell builtin; React Native looks for ccache): `where TOOL`.
+- Headers in `Pods/Headers` are symbolic links (as on macOS), not CocoaPods' Windows hard links: clang
+  sees a hard link as a different file, so a header reached as `"X.h"` and `<Pod/X.h>` was `#import`ed
+  twice ("duplicate interface definition", SocketRocket). Symlinks need Developer Mode; without it the
+  shim warns and keeps hard links.
+- Relative paths that end up in shell script phases: Ruby's `Pathname#relative_path_from` and Node's
+  `path.relative` (preloaded `node-posix-relative.js` for node run by CocoaPods) give `/`, not
+  `..\node_modules\react-native` (sh eats the backslashes).
+- `ios/.xcode.env(.local)`: React Native writes them with `system("echo '...' > FILE")`, which cmd.exe
+  turns into a quoted CRLF line; the shim writes them. The `.local` file (per machine, not committed)
+  also puts `Windows/cocoapods/bin` on the build scripts' PATH (`ipconfig getifaddr` for the Metro IP
+  in `ip.txt`) and sets `CONFIG_CMD`, since bundle.js runs the default `'node' 'cli.js' config`
+  through cmd.exe, where single quotes don't quote.
+- `HERMES_CLI_PATH`: the hermes-compiler package's `win64-bin/hermesc.exe` instead of `osx-bin`.
+- `[CP] Copy Pods Resources`: `C:\...` resource paths count as absolute.
+
+XcodeProj didn't know the `Project` header attribute CocoaPods writes (the default visibility); it is
+accepted now (in `Windows/patches/XcodeProj.patch`). swift-build's clang dependency scan wrote the same
+module file from concurrent tasks, which fails on Windows (`register(path:)` retries and accepts a file
+another task wrote; in `Windows/patches/swift-build.patch`).
+
+React Native 0.88 (`react-native-gallery`): `npm ci`, `pod install` (86 pods) and `xtool dev build`
+complete on Windows: `RNGallery.app` is an arm64 executable with `React.framework`,
+`hermesvm.framework`, the Hermes-bytecode `main.jsbundle` (3.2 MB), assets and `ip.txt`. Not run on
+the device yet.
+
+## Unit tests (2026-12-10)
+
+`swift build --build-tests $XTOOL_WIN_FLAGS` (debug; release isn't built for testing) and
+`swift test --skip-build $XTOOL_WIN_FLAGS`: 152 tests in 24 suites pass; `validateXcode` cancels
+without `XTL_TEST_XCODE_APP`, as on Linux. Bugs the tests found on Windows, fixed in the sources:
+
+- The UCRT's invalid-parameter handler terminates the process on `_write(-1)` / `_get_osfhandle(-1)`.
+  `withCRTInvalidParametersAsErrors` (`XUtils/System+Utils.swift`) sets a no-op per-thread handler
+  around those calls, so a closed descriptor is `EBADF`, as on POSIX.
+- `BSPCommandTransport` (`xtool dev build-server`) hung on exit: on Windows `JSONRPCConnection.close()`
+  waits for its read loop, which only returns on EOF of the input pipe. `BSPCommandTransport.close()`
+  closes the pipe's write end first; every close goes through it.
+- Synchronized folders: Windows' FileManager doesn't treat dot files as hidden; they're filtered
+  like Xcode does.
+- `C:/...` file references: xcode-project-format and XcodeProj only knew `/` and `~` as absolute
+  (`Windows/patches/xcode-project-format.patch`, `XcodeProj.patch`).
+
+Tests that need POSIX descriptors (nonblocking flags, `fcntl`) are `#if !os(Windows)`; pipe tests get
+a CRT descriptor from a duplicated pipe `HANDLE`.
 
 ## Decisions
 
