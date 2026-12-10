@@ -19,27 +19,7 @@ struct ProjectBuildOperation {
 
         Signposter.track("Starting build")
 
-        let operation = try await buildCoordinator.createBuildOperation()
-        try await withTaskCancellationHandler {
-            for await event in try await operation.start() {
-                printEvent(event)
-            }
-            await operation.waitForCompletion()
-        } onCancel: {
-            operation.cancel()
-        }
-        try Task.checkCancellation()
-        switch operation.state {
-        case .succeeded:
-            break
-        case .requested, .running:
-            throw Console.Error("Internal error: build operation did not complete")
-        case .aborted, .cancelled:
-            throw CancellationError()
-        case .failed:
-            d.out.print()
-            throw Console.Error("Build failed")
-        }
+        try await perform(buildCoordinator.createBuildOperation())
 
         Signposter.track("Build completed")
 
@@ -74,6 +54,30 @@ struct ProjectBuildOperation {
         }
 
         return ProjectBuildResult(url: output, bundleID: bundleID)
+    }
+
+    /// Runs a build operation to completion, printing its progress; throws if it fails.
+    func perform(_ operation: SWBBuildOperation) async throws {
+        try await withTaskCancellationHandler {
+            for await event in try await operation.start() {
+                printEvent(event)
+            }
+            await operation.waitForCompletion()
+        } onCancel: {
+            operation.cancel()
+        }
+        try Task.checkCancellation()
+        switch operation.state {
+        case .succeeded:
+            break
+        case .requested, .running:
+            throw Console.Error("Internal error: build operation did not complete")
+        case .aborted, .cancelled:
+            throw CancellationError()
+        case .failed:
+            d.out.print()
+            throw Console.Error("Build failed")
+        }
     }
 
     private func printEvent(_ event: SwiftBuildMessage) {

@@ -74,6 +74,9 @@ public actor BuildCoordinator {
         overrides["CODE_SIGN_IDENTITY[__destination_platform=YES]"] = "-"
         #endif
         overrides["AD_HOC_CODE_SIGNING_ALLOWED"] = "YES"
+        // As in Xcode, a deployment target older than the SDK supports is a warning, not an
+        // error: CocoaPods pods and older packages commonly still declare iOS 9-12.
+        overrides["__DIAGNOSE_INVALID_DEPLOYMENT_TARGET_AS_ERROR"] = "NO"
         // when LINKER_DRIVER=swiftc, LC_BUILD_VERSION.sdk is not set correctly by default.
         // specifically, it invokes the clang linker-driver with `--sysroot ...` but Clang
         // only looks at `-isysroot` to determine the SDK version. this primarily affects
@@ -164,6 +167,15 @@ public actor BuildCoordinator {
         // skipping it also matches Xcode's compiler and saves time.
         targetSwiftFlags += " -Xfrontend -disable-round-trip-debug-types -Xfrontend -validate-tbd-against-ir=none"
         targetSwiftFlags += " -Xfrontend -disable-ast-verifier"
+        // Deployment targets before iOS 12.2 / macOS 10.14.4 need the legacy type layouts of Apple's
+        // toolchain; the Windows compiler looks for them next to its own executable.
+        targetSwiftFlags += " -Xfrontend -read-legacy-type-info-path="
+            + "\"\(swiftResourceDir)/$(PLATFORM_NAME)/layouts-$(CURRENT_ARCH).yaml\""
+        // LLVM's drivers read an argument `@x` as a response file when `x` exists, and Windows resolves
+        // `loader_path/../..` lexically to `.`, which does: SwiftPM's test bundle rpath
+        // `@loader_path/../..` fails the link ("is a directory"). A test bundle sits in
+        // `<App>.app/PlugIns/`, so that is the app's directory, which is `@executable_path` on iOS.
+        overrides["APPLE_TEST_BUNDLE_RPATH_SHALLOW_BUNDLE_YES"] = "@executable_path"
         // Build speed. SDK modules (Foundation, UIKit, ...) only depend on the SDK and the flags, which are
         // in their hashed names, so share them between projects as Xcode's global DerivedData does instead
         // of precompiling them again (minutes) in every project's xtool/.xtool-tmp.
@@ -304,6 +316,32 @@ public actor BuildCoordinator {
 
     func createBuildOperation() async throws -> SWBBuildOperation {
         try await sessionManager.createBuildOperation(request: mainBuildRequest())
+    }
+
+    /// Unit and UI test bundle targets (SwiftPM test targets, Xcode test targets), optionally only
+    /// those whose name is in `names`.
+    func testTargets(named names: [String]? = nil) -> [(guid: String, name: String, isUITest: Bool)] {
+        description.pif.workspace.projects.flatMap(\.targets).compactMap { base in
+            guard case let .target(target) = base,
+                  target.productType == .unitTest || target.productType == .uiTest else { return nil }
+            // SwiftPM names the bundle target `<Tests>-product`.
+            let name = target.name.withoutSuffix("-product")
+            guard names?.contains(name) ?? true else { return nil }
+            return (target.id.value, name, target.productType == .uiTest)
+        }
+    }
+
+    /// Builds `guids` (with their dependencies) instead of the main product.
+    func createBuildOperation(targets guids: [String]) async throws -> SWBBuildOperation {
+        var request = buildRequest
+        request.configuredTargets = guids.map { SWBConfiguredTarget(guid: $0) }
+        return try await sessionManager.createBuildOperation(request: request)
+    }
+
+    /// The built product of `guid` (e.g. `…/Debug-iphoneos/DemoKitTests.xctest`).
+    func builtProduct(of guid: String) async throws -> URL {
+        let name = try await evaluate("$(FULL_PRODUCT_NAME)", guid)
+        return URL(filePath: try await evaluate("$(BUILT_PRODUCTS_DIR)", guid)).appending(path: name)
     }
 
     struct SourceFile: Sendable {
