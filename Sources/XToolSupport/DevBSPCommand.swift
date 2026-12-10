@@ -2,6 +2,9 @@ import XCLIUtils
 import ArgumentParser
 import XUtils
 import Dependencies
+#if os(Windows)
+import ucrt
+#endif
 
 struct DevBSPCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -16,6 +19,11 @@ struct DevBSPCommand: AsyncParsableCommand {
     var scheme: String?
 
     func run() async throws {
+        #if os(Windows)
+        // The C runtime opens stdout in text mode and writes "\n" as "\r\n", which breaks the
+        // `Content-Length: N\r\n\r\n` framing of every message.
+        _ = _setmode(1, _O_BINARY)
+        #endif
         let transport = BSPCommandTransport()
         // Only BSP frames may be written to the client's stdout.
         try await withDependencies {

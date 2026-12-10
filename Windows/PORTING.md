@@ -99,10 +99,10 @@ Runtime needs the vcpkg DLLs on PATH (`env.sh` adds `vcpkg/installed/x64-windows
    shared SDK module cache), `dev generate-xcode-project`, `ds anisette`.
    - `.bsp/xtool.json` launched the build server with `/usr/bin/env xtool`, which Windows lacks: now the
      running xtool.exe's own path (`LSPConfig`, Windows); a stale file xtool generated is refreshed.
-   - **`dev build-server` does not answer on Windows** (open question): a `build/initialize` frame on a
-     piped stdin gets no reply in 2 min and nothing on stderr; from a file it exits at EOF without a
-     reply. Suspects: `DispatchInput` on a pipe HANDLE, or the `Pipe`s `BSPCommandTransport` bridges
-     into `JSONRPCConnection`. Needed for editor support (sourcekit-lsp). Known suspects:
+   - `dev build-server` answered nothing on Windows: the C runtime opens stdout in text mode, so every
+     `Content-Length: N\r\n\r\n` went out as `\r\r\n\r\r\n` and no client could parse a frame. stdout is
+     switched to binary for the build server (`_setmode`); `build/initialize` now gets its reply
+     (2026-12-10). Testing it: xtool.exe needs the Swift runtime on PATH, or it exits 0xC0000135 silently. Known suspects:
    - `LSPConfig.swift`: `"/usr/bin/env", "xtool"` as the build-server argv;
    - `DarwinSDK.swift`: XDG / home paths for the SDK location;
    - `SDKBuilder`: Linux-only tools/paths when building the SDK; Windows-host linker (`ld64.lld.exe`, `llvm-lib`, see upstream PR #330);
