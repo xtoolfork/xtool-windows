@@ -28,6 +28,9 @@ public struct PackSchemaBase: Codable, Sendable {
 
     public var extensions: [Extension]?
 
+    /// An App Clip of the app, embedded in its `AppClips/`.
+    public var appClip: AppClip?
+
     /// Skip auto-creating the LSP support file if it's missing.
     public var skipLSP: Bool?
 
@@ -35,6 +38,15 @@ public struct PackSchemaBase: Codable, Sendable {
         public var product: String
         public var bundleID: String?
         public var infoPath: String
+        public var resources: [String]?
+        public var entitlementsPath: String?
+    }
+
+    public struct AppClip: Codable, Sendable {
+        public var product: String
+        /// Defaults to `<app bundle ID>.Clip`.
+        public var bundleID: String?
+        public var infoPath: String?
         public var resources: [String]?
         public var entitlementsPath: String?
     }

@@ -252,6 +252,10 @@ public struct DeveloperServicesAddAppOperation: DeveloperServicesOperation {
             guard plugins.dirExists else { continue }
             apps += plugins.implicitContents.filter { $0.pathExtension.lowercased() == "appex" }
         }
+        let appClips = root.appendingPathComponent("AppClips")
+        if appClips.dirExists {
+            apps += appClips.implicitContents.filter { $0.pathExtension.lowercased() == "app" }
+        }
 
         let isFreeTeam = try await context.auth.team()?.isFree == true
 

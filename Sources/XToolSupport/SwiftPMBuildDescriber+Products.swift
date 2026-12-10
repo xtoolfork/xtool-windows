@@ -34,7 +34,21 @@ extension SwiftPMBuildDescriber {
             )
             return extensionProduct
         }
-        return [app] + extensions
+        let appClip = try schema.appClip.map { clip in
+            let product = try libraryProduct(in: project, matching: clip.product)
+            var clipProduct = ProjectProduct(
+                packageProduct: product,
+                isExtension: false,
+                bundleID: clip.bundleID ?? "\(app.bundleID).Clip",
+                infoPath: clip.infoPath,
+                resources: clip.resources ?? [],
+                iconPath: nil,
+                entitlementsPath: clip.entitlementsPath,
+            )
+            clipProduct.isAppClip = true
+            return clipProduct
+        }
+        return [app] + extensions + (appClip.map { [$0] } ?? [])
     }
 
     /// An ExtensionKit extension declares `EXAppExtensionAttributes`; a Foundation one, `NSExtension`.
@@ -72,8 +86,12 @@ struct ProjectProduct {
     var entitlementsPath: String?
     /// Built as an ExtensionKit extension and embedded in `Extensions/` instead of `PlugIns/`.
     var isExtensionKit = false
+    /// An App Clip: an application of its own kind, embedded in the app's `AppClips/`.
+    var isAppClip = false
+    /// Embedded in the main app rather than being it.
+    var isEmbedded: Bool { isExtension || isAppClip }
 
-    var targetName: String { "\(product)-\(isExtension ? "Extension" : "App")" }
+    var targetName: String { "\(product)-\(isExtension ? "Extension" : isAppClip ? "AppClip" : "App")" }
 
     func infoPlistConfiguration(
         at root: URL,

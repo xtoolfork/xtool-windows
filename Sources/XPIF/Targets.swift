@@ -333,6 +333,7 @@ extension XPIF {
             public static let bundle = Self(rawValue: "com.apple.product-type.bundle")
             public static let packageProduct = Self(rawValue: "packageProduct")
             public static let appExtension = Self(rawValue: "com.apple.product-type.app-extension")
+            public static let appClip = Self(rawValue: "com.apple.product-type.application.on-demand-install-capable")
             public static let extensionKitExtension = Self(rawValue: "com.apple.product-type.extensionkit-extension")
             public static let uiTest = Self(rawValue: "com.apple.product-type.bundle.ui-testing")
             public static let watchApplication = Self(rawValue: "com.apple.product-type.application.watchapp2")

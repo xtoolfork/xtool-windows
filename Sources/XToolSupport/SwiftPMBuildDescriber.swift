@@ -61,7 +61,7 @@ struct SwiftPMBuildDescriber {
                 project[target: .init(rawValue: packageProduct.id)] = packageProduct
             }
             let target = try bundleTarget(
-                product, extensions: product.isExtension ? [] : Array(products.dropFirst()),
+                product, extensions: product.isEmbedded ? [] : Array(products.dropFirst()),
                 root: root, source: source, project: &project
             )
             try project.addTarget { _ in target }
@@ -104,24 +104,29 @@ struct SwiftPMBuildDescriber {
                 destinationSubfolder: .resources
             )))
         }
-        let foundationExtensions = extensions.filter { !$0.isExtensionKit }
+        let foundationExtensions = extensions.filter { $0.isExtension && !$0.isExtensionKit }
         let extensionKitExtensions = extensions.filter(\.isExtensionKit)
-        for (group, suffix, destination) in [
-            (foundationExtensions, "extensions", XPIF.CopyFilesBuildPhase.DestinationSubfolder.plugins),
-            (extensionKitExtensions, "extensionkit-extensions", .buildSetting("$(EXTENSIONS_FOLDER_PATH)")),
+        let appClips = extensions.filter(\.isAppClip)
+        for (group, suffix, destination, subpath) in [
+            (foundationExtensions, "extensions", XPIF.CopyFilesBuildPhase.DestinationSubfolder.plugins, ""),
+            (extensionKitExtensions, "extensionkit-extensions", .buildSetting("$(EXTENSIONS_FOLDER_PATH)"), ""),
+            (appClips, "app-clips", .wrapper, "AppClips"),
         ] where !group.isEmpty {
-            phases.append(.copyFiles(.init(
+            var phase = XPIF.CopyFilesBuildPhase(
                 common: .init(id: "\(id):\(suffix)", files: group.map { ext in
                     .init(id: "\(id):embed:\(ext.product)", ref: .targetProduct(id: ext.targetGUID),
                           removeHeadersOnCopy: true)
                 }),
                 destinationSubfolder: destination
-            )))
+            )
+            phase.destinationSubpath = subpath
+            phases.append(.copyFiles(phase))
         }
         return XPIF.Target(
             id: id,
             productType: product.isExtensionKit ? .extensionKitExtension
-                : product.isExtension ? .appExtension : .application,
+                : product.isExtension ? .appExtension
+                : product.isAppClip ? .appClip : .application,
             name: product.targetName,
             productName: "\(product.product).\(product.isExtension ? "appex" : "app")",
             approvedByUser: true,
@@ -153,7 +158,7 @@ struct SwiftPMBuildDescriber {
             settings[single: "CODE_SIGN_ENTITLEMENTS"] = URL(fileURLWithPath: entitlementsPath, relativeTo: root)
                 .standardizedFileURL.path
         }
-        settings[.SKIP_INSTALL] = product.isExtension ? "YES" : "NO"
+        settings[.SKIP_INSTALL] = product.isEmbedded ? "YES" : "NO"
         settings[.INSTALL_PATH] = "/"
         settings[.LD_RUNPATH_SEARCH_PATHS, .iOS] = ["$(inherited)", "@executable_path/Frameworks"]
         settings[.LD_RUNPATH_SEARCH_PATHS, .macOS] = ["$(inherited)", "@executable_path/../Frameworks"]
@@ -218,7 +223,7 @@ struct SwiftPMBuildDescriber {
 
 private extension ProjectProduct {
     var targetGUID: XPIF.GUID {
-        isExtension ? "xtool:extension:\(product)" : "xtool:main-app"
+        isExtension ? "xtool:extension:\(product)" : isAppClip ? "xtool:app-clip:\(product)" : "xtool:main-app"
     }
 }
 
