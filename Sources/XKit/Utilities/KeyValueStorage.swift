@@ -105,7 +105,7 @@ public struct DirectoryStorage: KeyValueStorage {
         }
         if let data = data {
             try data.write(to: url)
-        } else {
+        } else if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
     }

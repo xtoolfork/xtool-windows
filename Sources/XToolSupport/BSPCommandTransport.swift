@@ -15,6 +15,8 @@ final class BSPCommandTransport: Sendable {
     // Capture the streams before server diagnostics are redirected to stderr.
     private let input = d.input
     private let output = d.out
+    /// Set once the connection is being closed: input writes failing after that are expected.
+    private let closing = LockIsolated(false)
 
     init() {
         connection = JSONRPCConnection(
@@ -23,6 +25,18 @@ final class BSPCommandTransport: Sendable {
             receiveFD: inputPipe.fileHandleForReading,
             sendFD: outputPipe.fileHandleForWriting
         )
+    }
+
+    /// Closes the connection. Use this instead of `connection.close()`.
+    ///
+    /// On Windows `JSONRPCConnection.close()` waits until its read loop returns, which needs EOF on
+    /// the input pipe, so end the input first (on macOS and Linux the read returns by itself).
+    func close() {
+        closing.setValue(true)
+        #if os(Windows)
+        try? inputPipe.fileHandleForWriting.close()
+        #endif
+        connection.close()
     }
 
     func run(receiveHandler: any MessageHandler) async throws {
@@ -65,14 +79,14 @@ final class BSPCommandTransport: Sendable {
                         }
                     }
                 }
-            } catch where Task.isCancelled {
+            } catch where Task.isCancelled || closing.value {
                 // The client exited or the command was cancelled.
             } catch {
                 inputError.setValue(error)
             }
         }
         defer {
-            connection.close()
+            close()
             inputTask.cancel()
             await inputTask.value
             await outputTask.value
@@ -84,7 +98,7 @@ final class BSPCommandTransport: Sendable {
             try Task.checkCancellation()
             if let error = inputError.value { throw error }
         } onCancel: {
-            self.connection.close()
+            self.close()
         }
     }
 }

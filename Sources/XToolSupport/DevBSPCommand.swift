@@ -34,7 +34,7 @@ struct DevBSPCommand: AsyncParsableCommand {
                 triple: triple ?? PackOperation.defaultTriple,
                 scheme: scheme,
                 connectionToClient: transport.connection,
-                exitHandler: { _ in transport.connection.close() }
+                exitHandler: { _ in transport.close() }
             )
             defer { await server.close() }
             try await transport.run(receiveHandler: server)

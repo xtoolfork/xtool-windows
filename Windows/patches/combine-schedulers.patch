@@ -1,8 +1,8 @@
 diff --git a/Sources/CombineSchedulers/Internal/Lock.swift b/Sources/CombineSchedulers/Internal/Lock.swift
-index 889ab94..2b13be2 100644
+index 889ab94..bde8d47 100644
 --- a/Sources/CombineSchedulers/Internal/Lock.swift
 +++ b/Sources/CombineSchedulers/Internal/Lock.swift
-@@ -42,6 +42,36 @@
+@@ -42,6 +42,37 @@
        os_unfair_lock_unlock(self)
      }
    }
@@ -27,7 +27,8 @@ index 889ab94..2b13be2 100644
 +    }
 +
 +    func cleanupLock() {
-+      unlock()
++      // Called from deinit, not holding the lock; releasing an SRW lock that isn't held is
++      // undefined behavior (pthread_mutex_unlock just fails). deinit frees it.
 +    }
 +
 +    deinit {

@@ -22,16 +22,20 @@ public final class DispatchInput: Sendable {
 
     // Dispatch on Windows reads a HANDLE, not a C runtime descriptor.
     #if os(Windows)
-    private static func dispatchDescriptor(_ descriptor: FileDescriptor) -> Int {
-        _get_osfhandle(descriptor.rawValue)
+    private static func dispatchDescriptor(_ descriptor: FileDescriptor) throws -> Int {
+        let handle = withCRTInvalidParametersAsErrors { _get_osfhandle(descriptor.rawValue) }
+        // -1 (INVALID_HANDLE_VALUE): not an open descriptor
+        guard handle != -1 else { throw Errno.badFileDescriptor }
+        return handle
     }
     #else
-    private static func dispatchDescriptor(_ descriptor: FileDescriptor) -> CInt {
+    private static func dispatchDescriptor(_ descriptor: FileDescriptor) throws -> CInt {
         descriptor.rawValue
     }
     #endif
 
     public init(fileDesciptor: FileDescriptor, chunkSize: Int = DispatchInput.defaultChunkSize) throws {
+        let descriptor = try Self.dispatchDescriptor(fileDesciptor)
         let closeSignal = Task { _ = try? await Task.never() }
         self.closeSignal = closeSignal
         self.chunkSize = chunkSize
@@ -44,7 +48,7 @@ public final class DispatchInput: Sendable {
         let initState = LockIsolated<InitState>(.pending)
         self.channel = DispatchIO(
             type: .stream,
-            fileDescriptor: Self.dispatchDescriptor(fileDesciptor),
+            fileDescriptor: descriptor,
             queue: queue,
         ) { err in
             initState.withValue { state in

@@ -321,10 +321,10 @@ struct CodesignToolTests {
     }
 
     private func temporaryDirectory() throws -> URL {
-        var template = Array(FileManager.default.temporaryDirectory.appending(path: "xtool-codesign-XXXXXX").path.utf8CString)
-        try #require(mkdtemp(&template) != nil)
-        let path = String(decoding: template.dropLast().map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        return URL(fileURLWithPath: path, isDirectory: true)
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "xtool-codesign-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        return url
     }
 
     private func read32(_ data: Data, _ offset: Int) -> UInt32 {

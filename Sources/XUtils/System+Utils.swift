@@ -31,6 +31,17 @@ extension FilePath {
 }
 #endif
 
+#if os(Windows)
+/// Runs C runtime calls that should report a bad descriptor as an error (EBADF / -1) instead of
+/// terminating the process: the UCRT's default invalid-parameter handler fast-fails on `_write(-1)`,
+/// `_get_osfhandle(-1)` and the like. The handler is per thread, so `body` must not suspend.
+package func withCRTInvalidParametersAsErrors<R>(_ body: () throws -> R) rethrows -> R {
+    let previous = _set_thread_local_invalid_parameter_handler { _, _, _, _, _ in }
+    defer { _set_thread_local_invalid_parameter_handler(previous) }
+    return try body()
+}
+#endif
+
 extension FileDescriptor {
     /// Writes every byte, waiting for capacity if the descriptor is nonblocking.
     package func writeAllWaiting(_ bytes: UnsafeRawBufferPointer) throws {
@@ -38,7 +49,13 @@ extension FileDescriptor {
         while offset < bytes.count {
             do {
                 // Swift System retries EINTR; retain the offset when a write is partial.
+                #if os(Windows)
+                let count = try withCRTInvalidParametersAsErrors {
+                    try write(UnsafeRawBufferPointer(rebasing: bytes[offset...]))
+                }
+                #else
                 let count = try write(UnsafeRawBufferPointer(rebasing: bytes[offset...]))
+                #endif
                 guard count > 0 else { throw Errno.ioError }
                 offset += count
             } catch let error as Errno where error == .resourceTemporarilyUnavailable || error == .wouldBlock {

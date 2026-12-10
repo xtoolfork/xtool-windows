@@ -1,0 +1,39 @@
+diff --git a/Sources/Library/Schema/References/FilePath.swift b/Sources/Library/Schema/References/FilePath.swift
+index 0e6977b..d6b86da 100644
+--- a/Sources/Library/Schema/References/FilePath.swift
++++ b/Sources/Library/Schema/References/FilePath.swift
+@@ -30,12 +30,24 @@ extension XCSchema {
+         public let path: String // Let to guard init's constraints
+         public init(base: Base, path: String) throws {
+             // This matches Xcode's long standing treatment of absolute paths, which expands leading ~ in file paths.
+-            let isAbsolutePath = path.hasPrefix("/") || path.hasPrefix("~")
++            let isAbsolutePath = Self.isAbsolute(path)
+             try require(isAbsolutePath == (base == .absolute), orThrow: "Base disagrees with absoluteness of path: \(path)")
+             self.base = base
+             self.path = path
+         }
+ 
++        /// `/...` and `~...` (Xcode expands a leading `~`); on Windows also `C:/...` and `C:\...`.
++        public static func isAbsolute(_ path: String) -> Bool {
++            if path.hasPrefix("/") || path.hasPrefix("~") { return true }
++            #if os(Windows)
++            let utf8 = Array(path.utf8.prefix(3))
++            return utf8.count == 3 && (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(utf8[0] & ~0x20)
++                && utf8[1] == UInt8(ascii: ":") && (utf8[2] == UInt8(ascii: "/") || utf8[2] == UInt8(ascii: "\\"))
++            #else
++            return false
++            #endif
++        }
++
+         public init(stringLiteral value: StringLiteralType) {
+             try! self.init(stringRepresentation: value)
+         }
+@@ -82,7 +94,7 @@ extension XCSchema.FilePath: XCJSON.InlineKeyedCodable {
+             let base = try Base(expansionVariable: expansionVariable).unwrap(orThrow: "Invalid path base: \(expansionVariable.smartQuoted)")
+             try self.init(base: base, path: path)
+         } else {
+-            try self.init(base: string.hasPrefix("/") ? .absolute : .group, path: string.unescaping("<"))
++            try self.init(base: Self.isAbsolute(string) && !string.hasPrefix("~") ? .absolute : .group, path: string.unescaping("<"))
+         }
+     }
+ 

@@ -50,7 +50,11 @@ int wmain(void) {
     size_t capacity = wcslen(loopback) + wcslen(self) + wcslen(rest) + 32;
     wchar_t *commandLine = malloc(capacity * sizeof(wchar_t));
     if (!commandLine) return 1;
-    swprintf(commandLine, capacity, L"\"%ls\" _emulate \"%ls\"%ls", loopback, self, rest);
+    if (swprintf(commandLine, capacity, L"\"%ls\" _emulate \"%ls\"%ls", loopback, self, rest) < 0) {
+        fputs("xtool-emulate-tool: command line too long\n", stderr);
+        free(commandLine);
+        return 1;
+    }
 
     STARTUPINFOW startup = {0};
     startup.cb = sizeof startup;
@@ -61,11 +65,15 @@ int wmain(void) {
     PROCESS_INFORMATION process;
     if (!CreateProcessW(loopback, commandLine, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process)) {
         fprintf(stderr, "xtool-emulate-tool: could not start xtool (error %lu)\n", GetLastError());
+        free(commandLine);
         return 1;
     }
-    WaitForSingleObject(process.hProcess, INFINITE);
     DWORD exitCode = 1;
-    GetExitCodeProcess(process.hProcess, &exitCode);
+    if (WaitForSingleObject(process.hProcess, INFINITE) != WAIT_OBJECT_0
+        || !GetExitCodeProcess(process.hProcess, &exitCode)) {
+        fprintf(stderr, "xtool-emulate-tool: could not wait for xtool (error %lu)\n", GetLastError());
+        exitCode = 1;
+    }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     free(commandLine);

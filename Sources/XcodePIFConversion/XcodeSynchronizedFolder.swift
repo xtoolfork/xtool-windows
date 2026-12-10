@@ -128,9 +128,10 @@ struct XcodeSynchronizedFolder {
     }
 
     private func contents(of directory: URL) throws -> [URL] {
-        // Like hidden files, Xcode ignores backup files (`name~`).
+        // Like hidden files, Xcode ignores backup files (`name~`). Dot files are hidden on macOS but
+        // not to Windows' FileManager (which checks the hidden attribute), so filter them too.
         try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-            .filter { !$0.lastPathComponent.hasSuffix("~") }
+            .filter { !$0.lastPathComponent.hasSuffix("~") && !$0.lastPathComponent.hasPrefix(".") }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 

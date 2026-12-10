@@ -21,7 +21,7 @@ struct BSPCommandTransportTests {
                 continuation.yield(data)
             }
         } operation: { BSPCommandTransport() }
-        let handler = TestBSPHandler(connection: transport.connection)
+        let handler = TestBSPHandler(transport: transport)
         let task = Task { try await transport.run(receiveHandler: handler) }
         let request = frame(#"{"jsonrpc":"2.0","id":1,"method":"build/shutdown"}"#)
         for byte in request { input.write(Data([byte])) }
@@ -56,7 +56,7 @@ struct BSPCommandTransportTests {
         } operation: { BSPCommandTransport() }
         let task = Task {
             if beforeStart { withUnsafeCurrentTask { $0?.cancel() } }
-            try await transport.run(receiveHandler: TestBSPHandler(connection: transport.connection))
+            try await transport.run(receiveHandler: TestBSPHandler(transport: transport))
         }
         if !beforeStart {
             for await _ in reading {}
@@ -75,7 +75,7 @@ struct BSPCommandTransportTests {
                 })
                 $0.out.write = { _, _, _ in Issue.record("Unexpected BSP output") }
             } operation: { BSPCommandTransport() }
-            let handler = TestBSPHandler(connection: transport.connection)
+            let handler = TestBSPHandler(transport: transport)
             if fails {
                 await #expect(throws: InputError.self) { try await transport.run(receiveHandler: handler) }
             } else {
@@ -97,12 +97,12 @@ private actor TestBSPHandler: QueueBasedMessageHandler {
         createLoggingScope: false
     )
     let messageHandlingQueue = AsyncQueue<BuildServerMessageDependencyTracker>()
-    let connection: JSONRPCConnection
+    let transport: BSPCommandTransport
 
-    init(connection: JSONRPCConnection) { self.connection = connection }
+    init(transport: BSPCommandTransport) { self.transport = transport }
 
     func handle(notification: some NotificationType) async {
-        if notification is OnBuildExitNotification { connection.close() }
+        if notification is OnBuildExitNotification { transport.close() }
     }
 
     func handle<Request: RequestType>(

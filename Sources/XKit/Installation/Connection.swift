@@ -172,6 +172,8 @@ private actor WeakPool<Key: Hashable & SendableMetatype, Value: AnyObject & Send
                 pendingValues[key] = nil
                 return .success(connection)
             } catch {
+                // don't cache a failure: the next caller tries again
+                pendingValues[key] = nil
                 return .failure(error)
             }
         }

@@ -51,9 +51,11 @@ extension PlatformOptions {
 extension Environment {
     public static func currentMap() -> [Environment.Key: String] {
         Dictionary(
-            uniqueKeysWithValues: ProcessInfo.processInfo.environment.map {
-                (Environment.Key(rawValue: $0)!, $1)
-            }
+            ProcessInfo.processInfo.environment.compactMap { name, value in
+                // skip names Environment.Key rejects rather than crash
+                Environment.Key(rawValue: name).map { ($0, value) }
+            },
+            uniquingKeysWith: { first, _ in first }
         )
     }
 }

@@ -1,5 +1,5 @@
 diff --git a/Sources/PathKit.swift b/Sources/PathKit.swift
-index 3cf558f..41d62ae 100644
+index 3cf558f..cd3e799 100644
 --- a/Sources/PathKit.swift
 +++ b/Sources/PathKit.swift
 @@ -1,6 +1,8 @@
@@ -56,7 +56,7 @@ index 3cf558f..41d62ae 100644
      guard let cPattern = strdup(pattern),
            let cPath = strdup(path) else {
        fatalError("strdup returned null: Likely out of memory")
-@@ -630,9 +648,51 @@ extension Path {
+@@ -630,9 +648,53 @@ extension Path {
        free(cPath)
      }
      return fnmatch(cPattern, cPath, 0) == 0
@@ -83,6 +83,8 @@ index 3cf558f..41d62ae 100644
 +  }
 +  let base = slash == nil ? "" : directory + "/"
 +  return entries.sorted()
++    // as glob(3): a leading `.` is only matched by a pattern that starts with one
++    .filter { !$0.hasPrefix(".") || name.hasPrefix(".") }
 +    .filter { wildcardMatch(Array(name), Array($0)) }
 +    .map { Path(base + $0) }
 +}

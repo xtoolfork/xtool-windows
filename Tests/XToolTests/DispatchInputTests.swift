@@ -3,13 +3,39 @@ import XCLIUtils
 import CustomDump
 import Foundation
 import Testing
+#if os(Windows)
+import WinSDK
+import ucrt
+#endif
+
+#if os(Windows)
+private let nullDevice = "NUL"
+/// Descriptor flags (fcntl) are POSIX-only; on Windows every descriptor reads as 0.
+private func descriptorFlags(_ descriptor: CInt) -> CInt { 0 }
+/// FileHandle has no descriptor on Windows; wrap a duplicate of the read end's HANDLE in a CRT
+/// descriptor (the duplicate keeps the FileHandle's own close independent of the descriptor's).
+private func readDescriptor(_ pipe: Pipe) -> FileDescriptor {
+    var duplicate: HANDLE?
+    let process = GetCurrentProcess()
+    precondition(DuplicateHandle(
+        process, pipe.fileHandleForReading._handle, process, &duplicate, 0, false, DWORD(DUPLICATE_SAME_ACCESS)
+    ))
+    return FileDescriptor(rawValue: _open_osfhandle(intptr_t(bitPattern: duplicate), _O_RDONLY))
+}
+#else
+private func readDescriptor(_ pipe: Pipe) -> FileDescriptor {
+    FileDescriptor(rawValue: pipe.fileHandleForReading.fileDescriptor)
+}
+private let nullDevice = "/dev/null"
+private func descriptorFlags(_ descriptor: CInt) -> CInt { fcntl(descriptor, F_GETFL) }
+#endif
 
 @Suite(.timeLimit(.minutes(1)))
 struct DispatchInputTests {
     @Test
     func commandInputReadsLinesAcrossDispatchBatches() async throws {
         let pipe = Pipe()
-        let descriptor = FileDescriptor(rawValue: pipe.fileHandleForReading.fileDescriptor)
+        let descriptor = readDescriptor(pipe)
         try pipe.fileHandleForWriting.write(contentsOf: Data("abfirst\r\n\nlast".utf8))
         try pipe.fileHandleForWriting.close()
         try await withReader(descriptor: descriptor, chunkSize: 2) { reader async throws in
@@ -25,8 +51,8 @@ struct DispatchInputTests {
     @Test
     func pipeDeliversShortChunksBeforeEOF() async throws {
         let pipe = Pipe()
-        let descriptor = FileDescriptor(rawValue: pipe.fileHandleForReading.fileDescriptor)
-        let flags = fcntl(descriptor.rawValue, F_GETFL)
+        let descriptor = readDescriptor(pipe)
+        let flags = descriptorFlags(descriptor.rawValue)
         try await withReader(descriptor: descriptor) { reader in
             for bytes in [Data("first\n".utf8), Data([0, 255, 128])] {
                 try pipe.fileHandleForWriting.write(contentsOf: bytes)
@@ -37,13 +63,13 @@ struct DispatchInputTests {
             #expect(try await reader.read() == nil)
             #expect(try await reader.read() == nil)
         }
-        #expect(fcntl(descriptor.rawValue, F_GETFL) == flags)
+        #expect(descriptorFlags(descriptor.rawValue) == flags)
     }
 
     @Test
     func pipePreservesBytesAcrossBatches() async throws {
         let pipe = Pipe()
-        let descriptor = FileDescriptor(rawValue: pipe.fileHandleForReading.fileDescriptor)
+        let descriptor = readDescriptor(pipe)
         let bytes = Data((0..<1027).map { UInt8(truncatingIfNeeded: $0) })
         try pipe.fileHandleForWriting.write(contentsOf: bytes)
         try pipe.fileHandleForWriting.close()
@@ -62,8 +88,8 @@ struct DispatchInputTests {
     @available(anyAppleOS 26.0, *)
     func closeFinishesBeforeOrDuringRead(pendingRead: Bool) async throws {
         let pipe = Pipe()
-        let descriptor = FileDescriptor(rawValue: pipe.fileHandleForReading.fileDescriptor)
-        let flags = fcntl(descriptor.rawValue, F_GETFL)
+        let descriptor = readDescriptor(pipe)
+        let flags = descriptorFlags(descriptor.rawValue)
         try await withReader(descriptor: descriptor) { reader async throws in
             if pendingRead {
                 let reading = Task.immediate { try await reader.read() }
@@ -76,24 +102,26 @@ struct DispatchInputTests {
             #expect(try await reader.read() == nil)
             await reader.close()
         }
-        #expect(fcntl(descriptor.rawValue, F_GETFL) == flags)
+        #expect(descriptorFlags(descriptor.rawValue) == flags)
     }
 
     @Test
     func nullInputClosesAfterEOF() async throws {
-        let descriptor = try FileDescriptor.open("/dev/null", .readOnly)
+        let descriptor = try FileDescriptor.open(FilePath(nullDevice), .readOnly)
         defer { try? descriptor.close() }
         try await withReader(descriptor: descriptor) { reader async throws in
             #expect(try await reader.read() == nil)
             await reader.close()
             #expect(try await reader.read() == nil)
         }
-        #expect(fcntl(descriptor.rawValue, F_GETFL) != -1)
+        #expect(descriptorFlags(descriptor.rawValue) != -1)
     }
 
+    #if !os(Windows)
+    // Reading a write-only descriptor fails with EBADF on POSIX; Windows reports another error.
     @Test
     func readErrorSurvivesClose() async throws {
-        let descriptor = try FileDescriptor.open("/dev/null", .writeOnly)
+        let descriptor = try FileDescriptor.open(FilePath(nullDevice), .writeOnly)
         defer { try? descriptor.close() }
         try await withReader(descriptor: descriptor) { reader in
             await #expect(throws: Errno.badFileDescriptor) { try await reader.read() }
@@ -101,6 +129,7 @@ struct DispatchInputTests {
             await #expect(throws: Errno.badFileDescriptor) { try await reader.read() }
         }
     }
+    #endif
 
     @Test
     func invalidDescriptorFailsDuringInitOrRead() async throws {
@@ -153,8 +182,8 @@ struct DispatchInputTests {
     @Test
     func deinitClosesPendingIOAndRestoresDescriptor() async throws {
         let pipe = Pipe()
-        let descriptor = FileDescriptor(rawValue: pipe.fileHandleForReading.fileDescriptor)
-        let flags = fcntl(descriptor.rawValue, F_GETFL)
+        let descriptor = readDescriptor(pipe)
+        let flags = descriptorFlags(descriptor.rawValue)
         weak var weakReader: DispatchInput?
         do {
             let reader: DispatchInput = try DispatchInput(fileDesciptor: descriptor)
@@ -166,12 +195,14 @@ struct DispatchInputTests {
                 await reader.close()
             }
             expectNoDifference(chunk, Data("a".utf8))
-            #expect(fcntl(descriptor.rawValue, F_GETFL) & O_NONBLOCK != 0)
+            #if !os(Windows)
+            #expect(descriptorFlags(descriptor.rawValue) & O_NONBLOCK != 0)
+            #endif
         }
         #expect(weakReader == nil)
         // poll for channel.close() to finish
         let deadline = ContinuousClock.now + .seconds(30)
-        while fcntl(descriptor.rawValue, F_GETFL) != flags {
+        while descriptorFlags(descriptor.rawValue) != flags {
             try #require(ContinuousClock.now < deadline, "Timed out waiting for input operation")
             try await Task.sleep(for: .milliseconds(1))
         }
