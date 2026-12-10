@@ -15,6 +15,11 @@ package enum XToolCache {
             xdgCache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache")
         }
         return xdgCache.appending(component: "xtool")
+        #elseif os(Windows)
+        // %LOCALAPPDATA%: the per-user, non-roaming place for caches.
+        let localAppData = env["LOCALAPPDATA"].map { URL(filePath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "AppData/Local")
+        return localAppData.appending(component: "xtool")
         #else
         return URL.cachesDirectory.appending(component: "sh.xtool")
         #endif

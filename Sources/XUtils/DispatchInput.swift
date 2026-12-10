@@ -1,5 +1,9 @@
 import Foundation
+import Dispatch
 import ConcurrencyExtras
+#if os(Windows)
+import ucrt
+#endif
 
 public final class DispatchInput: Sendable {
     private struct State {
@@ -16,6 +20,17 @@ public final class DispatchInput: Sendable {
     private let dataChannel = DataChannel()
     private let state = LockIsolated(State())
 
+    // Dispatch on Windows reads a HANDLE, not a C runtime descriptor.
+    #if os(Windows)
+    private static func dispatchDescriptor(_ descriptor: FileDescriptor) -> Int {
+        _get_osfhandle(descriptor.rawValue)
+    }
+    #else
+    private static func dispatchDescriptor(_ descriptor: FileDescriptor) -> CInt {
+        descriptor.rawValue
+    }
+    #endif
+
     public init(fileDesciptor: FileDescriptor, chunkSize: Int = DispatchInput.defaultChunkSize) throws {
         let closeSignal = Task { _ = try? await Task.never() }
         self.closeSignal = closeSignal
@@ -29,7 +44,7 @@ public final class DispatchInput: Sendable {
         let initState = LockIsolated<InitState>(.pending)
         self.channel = DispatchIO(
             type: .stream,
-            fileDescriptor: fileDesciptor.rawValue,
+            fileDescriptor: Self.dispatchDescriptor(fileDesciptor),
             queue: queue,
         ) { err in
             initState.withValue { state in

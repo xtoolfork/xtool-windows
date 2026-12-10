@@ -32,6 +32,11 @@ extension FileManager {
     ) async throws {
         // why this is needed: https://github.com/xtool-org/xtool/issues/254
 
+        #if os(Windows)
+        // No owner to preserve, and no `cp` (Git's can't make links whose
+        // target isn't copied yet); Foundation stops at MAX_PATH.
+        try longPathCopyItem(at: srcURL, to: dstURL)
+        #else
         #if canImport(Subprocess)
         if !preserveOwner {
             let result = try await Subprocess.run(
@@ -51,6 +56,7 @@ extension FileManager {
         #endif
 
         try self.copyItem(at: srcURL, to: dstURL)
+        #endif
     }
 
     /// Copies source to destination _nearly_ atomically.

@@ -19,7 +19,10 @@ extension TerminationStatus {
         if isSuccess { return nil }
         switch self {
         case .exited(let code): return .exited(code)
+        #if !os(Windows)
+        // Windows has no signals: a process only exits.
         case .signaled(let code): return .signaled(code)
+        #endif
         }
     }
 }
