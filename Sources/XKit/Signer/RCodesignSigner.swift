@@ -62,6 +62,12 @@ public actor RCodesignSigner: Signer {
     }
 
     private func updatePermissions(dir: URL, transform: (String, inout Int) throws -> Void) throws {
+        #if os(Windows)
+        // Windows has no POSIX modes (Foundation maps them onto the read-only attribute), build
+        // outputs are writable, and Foundation's attribute calls fail on paths past 260 characters,
+        // which bundles in DerivedData reach (e.g. a UI test runner's PlugIns/<Tests>.xctest.dSYM).
+        return
+        #else
         guard let enumerator = FileManager.default.enumerator(
             at: dir,
             includingPropertiesForKeys: [.isDirectoryKey]
@@ -76,6 +82,7 @@ public actor RCodesignSigner: Signer {
             guard newValue != permissions else { continue }
             try FileManager.default.setAttributes([.posixPermissions: newValue], ofItemAtPath: path)
         }
+        #endif
     }
 
     public func analyze(executable: URL) throws -> Data? {

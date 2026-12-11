@@ -65,6 +65,9 @@ private typealias SendableMetatype = Any
 
 extension ParsableCommand where Self: SendableMetatype {
     fileprivate static func cancellableMain(_ arguments: [String]? = nil) async {
+        #if os(Windows)
+        enableGitLongPaths()
+        #endif
         let (canStart, cont) = AsyncStream.makeStream(of: Never.self)
         let task = Task {
             for await _ in canStart {}
@@ -137,3 +140,20 @@ extension XTool {
         Signposter.setup()
     }
 }
+
+#if os(Windows)
+/// Package checkouts sit deep in a project (`xtool/.xtool-tmp/packages/<hash>/xtool-deps/.build/...`),
+/// past Windows' 260-character limit once git adds its own paths; git then fails with
+/// "'$GIT_DIR' too big". Turn on `core.longpaths` for the git processes xtool starts, through
+/// git's environment configuration, leaving the user's git config alone.
+private func enableGitLongPaths() {
+    let environment = ProcessInfo.processInfo.environment
+    let count = environment["GIT_CONFIG_COUNT"].flatMap(Int.init) ?? 0
+    for index in 0..<count where environment["GIT_CONFIG_KEY_\(index)"]?.lowercased() == "core.longpaths" {
+        return
+    }
+    _putenv_s("GIT_CONFIG_KEY_\(count)", "core.longpaths")
+    _putenv_s("GIT_CONFIG_VALUE_\(count)", "true")
+    _putenv_s("GIT_CONFIG_COUNT", "\(count + 1)")
+}
+#endif
