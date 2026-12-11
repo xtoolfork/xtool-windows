@@ -578,6 +578,28 @@ a CRT descriptor from a duplicated pipe `HANDLE`.
   persistent directory; `xtool launch` / `dev run --launch/--debug` then open the CoreDevice tunnel
   over the network (`_remotepairing._tcp` at the address usbmuxd reports for Wi-Fi sync).
 
+## Flutter (2026-12-11)
+
+Flutter's iOS Runner project drives Dart through `xcode_backend.sh` (a macOS script). `xtool dev build`
+redirects its build phases to `xtool flutter-backend`, which runs the host-independent parts itself.
+
+- **Setup**: `flutter pub get` in the project first (writes `ios/Flutter/Generated.xcconfig`). Then
+  `xtool dev build` next to `ios/Runner.xcodeproj` with an `xtool.yml`.
+- **Debug**: `flutter build bundle --debug` makes the Dart kernel + assets (cross-platform); App.framework
+  gets those plus a stub binary (the kernel runs under the JIT engine). Flutter.framework from the `ios`
+  engine artifact. Works on Windows.
+- **Release / profile**: the Dart kernel is AOT-compiled. `flutter-backend` runs `gen_snapshot` on
+  `kernel_blob.bin` (`--snapshot_kind=app-aot-assembly`), assembles the output into App.framework/App with
+  clang (`-target arm64-apple-ios`), drops the kernel, and uses the `ios-release` / `ios-profile` engine.
+- **`gen_snapshot`**: Flutter ships it for iOS only on macOS. On Windows set `XTOOL_GEN_SNAPSHOT` to a
+  cross-host `gen_snapshot` (a file, or a directory with `release/` and `profile/` subdirs) built from the
+  Dart SDK and **matching the engine revision** (`<flutter>/bin/internal/engine.version`) — a mismatch gives
+  "Wrong snapshot version" at launch. Prebuilt per Flutter release:
+  [xcross-compilers](https://github.com/Abdelrahman1atef/xcross-compilers) (CI-verified byte-identical to
+  Apple's macOS compiler on the `flutter create` app; verify the `App.framework/App` hash against its
+  `manifest.json` to self-check). It is a third-party binary that compiles your Dart, so verify before use.
+- **State**: debug built; release/profile wired and compiling; the AOT run on the device is still to do.
+
 ## Decisions
 
 - xtool 2.x (`pre/2.x`), not 1.x: superset of `main`, what will ship.

@@ -41,7 +41,7 @@ SDK has `libPreviewsJITStubExecutor.a` (Xcode's previews executor).
 
 ## Flutter, React Native
 
-- Flutter: no open source path found for `gen_snapshot` (Dart AOT for iOS) on a Windows/Linux host; everyone else uses a cloud Mac (Codemagic, [Xeno-CI](https://github.com/Xeno-CI/flutter-ios-without-mac) box). kxbuild (closed) builds Release on Windows, so a cross-built `gen_snapshot` is possible.
+- Flutter: the AOT compiler `gen_snapshot` (Dart → iOS arm64) ships only for macOS hosts, so most CI uses a cloud Mac (Codemagic, [Xeno-CI](https://github.com/Xeno-CI/flutter-ios-without-mac) box). But it cross-builds from the Dart SDK: [xcross-compilers](https://github.com/Abdelrahman1atef/xcross-compilers) and [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) publish a Windows/Linux-host `gen_snapshot` per Flutter release, CI-checked byte-identical to Apple's macOS compiler on the `flutter create` app. xtool's release/profile path uses one via `XTOOL_GEN_SNAPSHOT` (see PLAN 5.12).
 - React Native: all found routes use a remote Mac (EAS, Xeno-CI box, VibeView, Macless). Native-side build = CocoaPods + Xcode project, which xtool now partly handles.
 
 ## Commercial / closed

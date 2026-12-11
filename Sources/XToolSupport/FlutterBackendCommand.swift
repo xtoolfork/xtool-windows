@@ -70,7 +70,28 @@ struct FlutterBackendCommand: AsyncParsableCommand {
 }
 
 struct FlutterBackend {
-    enum Mode: String { case debug, profile, release }
+    enum Mode: String {
+        case debug, profile, release
+
+        /// The directory under a revision in Flutter's artifact storage that holds this mode's
+        /// engine (its Flutter.framework differs: debug carries the JIT runtime, the others don't).
+        var engineArtifact: String {
+            switch self {
+            case .debug: "ios"
+            case .profile: "ios-profile"
+            case .release: "ios-release"
+            }
+        }
+
+        /// The `flutter build bundle` flag that compiles the Dart kernel for this mode.
+        var bundleFlag: String {
+            switch self {
+            case .debug: "--debug"
+            case .profile: "--profile"
+            case .release: "--release"
+            }
+        }
+    }
 
     let environment: [String: String]
     let flutterRoot: URL
@@ -104,12 +125,15 @@ struct FlutterBackend {
     // MARK: - build
 
     func build() async throws {
-        guard mode == .debug else {
-            throw Console.Error("""
-            Flutter \(mode.rawValue) builds for iOS need Dart's AOT compiler for iOS (gen_snapshot), \
-            which Flutter only ships for macOS. Build the Debug configuration on this machine.
-            """)
+        switch mode {
+        case .debug: try await buildDebug()
+        case .profile, .release: try await buildAOT()
         }
+    }
+
+    /// Debug: the Dart code runs from the kernel in flutter_assets, so App.framework only needs a
+    /// stub binary that links, and the engine is the JIT Flutter.framework.
+    private func buildDebug() async throws {
         let builtProducts = URL(filePath: try setting("BUILT_PRODUCTS_DIR"), directoryHint: .isDirectory)
         let engine = try await engineFramework()
 
@@ -125,12 +149,101 @@ struct FlutterBackend {
         try FileManager.default.copyItem(at: engine, to: flutterFramework)
     }
 
+    /// Profile and release: ahead-of-time compile the Dart kernel into App.framework's binary with
+    /// gen_snapshot, then the engine's matching (non-JIT) Flutter.framework. gen_snapshot emits iOS
+    /// assembly, which clang turns into the dylib; Flutter ships it only for macOS, so away from
+    /// macOS it comes from XTOOL_GEN_SNAPSHOT (see `locateGenSnapshot`).
+    private func buildAOT() async throws {
+        let genSnapshot = try locateGenSnapshot()
+        let builtProducts = URL(filePath: try setting("BUILT_PRODUCTS_DIR"), directoryHint: .isDirectory)
+        let engine = try await engineFramework()
+
+        let appFramework = builtProducts.appending(path: "App.framework")
+        try? FileManager.default.removeItem(at: appFramework)
+        try FileManager.default.createDirectory(at: appFramework, withIntermediateDirectories: true)
+
+        let assets = appFramework.appending(path: "flutter_assets")
+        try await buildBundle(into: assets)
+
+        let kernel = assets.appending(path: "kernel_blob.bin")
+        guard FileManager.default.fileExists(atPath: kernel.path) else {
+            throw Console.Error("""
+            Flutter produced no Dart kernel at \(kernel.path); cannot AOT compile. The Flutter tool \
+            may build \(mode.rawValue) bundles differently in this version.
+            """)
+        }
+
+        let assembly = builtProducts.appending(path: "snapshot_assembly.S")
+        try? FileManager.default.removeItem(at: assembly)
+        d.out.print("Compiling Dart to native code (\(mode.rawValue))...")
+        try await runTool((.path(FilePath(genSnapshot.path)), [
+            "--deterministic", "--snapshot_kind=app-aot-assembly", "--assembly=\(assembly.path)", kernel.path,
+        ]), in: builtProducts, name: "gen_snapshot")
+
+        try await assembleApp(assembly: assembly, output: appFramework.appending(path: "App"))
+        try? FileManager.default.removeItem(at: assembly)
+        // Release and profile apps run from the AOT binary; the kernel is not shipped.
+        try? FileManager.default.removeItem(at: kernel)
+        try writeAppInfo(to: appFramework.appending(path: "Info.plist"))
+
+        let flutterFramework = builtProducts.appending(path: "Flutter.framework")
+        try? FileManager.default.removeItem(at: flutterFramework)
+        try FileManager.default.copyItem(at: engine, to: flutterFramework)
+    }
+
+    /// gen_snapshot for this host that targets iOS arm64 and matches this Flutter's engine. Flutter
+    /// ships it only for macOS; elsewhere set XTOOL_GEN_SNAPSHOT to that binary, or to a directory
+    /// holding `<mode>/gen_snapshot[.exe]` or `gen_snapshot[.exe]` (per-Flutter-release prebuilds
+    /// exist, e.g. github.com/Abdelrahman1atef/xcross-compilers).
+    private func locateGenSnapshot() throws -> URL {
+        #if os(Windows)
+        let exeName = "gen_snapshot.exe"
+        #else
+        let exeName = "gen_snapshot"
+        #endif
+        guard let raw = environment["XTOOL_GEN_SNAPSHOT"], !raw.isEmpty else {
+            let revision = (try? engineRevision()) ?? "this Flutter's engine revision"
+            throw Console.Error("""
+            Flutter \(mode.rawValue) builds for iOS need Dart's AOT compiler (gen_snapshot), which \
+            Flutter ships only for macOS. Set XTOOL_GEN_SNAPSHOT to a gen_snapshot built for this \
+            host that targets iOS arm64 and matches engine \(revision). Prebuilt per Flutter release: \
+            https://github.com/Abdelrahman1atef/xcross-compilers
+            """)
+        }
+        let base = URL(filePath: raw, directoryHint: .checkFileSystem)
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: base.path, isDirectory: &isDirectory)
+        let candidates: [URL] = exists && isDirectory.boolValue
+            ? [base.appending(path: mode.rawValue).appending(path: exeName), base.appending(path: exeName)]
+            : [base]
+        guard let found = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            throw Console.Error("XTOOL_GEN_SNAPSHOT (\(raw)) has no \(exeName) for \(mode.rawValue).")
+        }
+        return found
+    }
+
+    /// Assembles gen_snapshot's output into App.framework's binary with clang, targeting iOS arm64.
+    private func assembleApp(assembly: URL, output: URL) async throws {
+        let sdk = try setting("SDKROOT")
+        let minimum = environment["IPHONEOS_DEPLOYMENT_TARGET"].flatMap { $0.isEmpty ? nil : $0 } ?? "13.0"
+        let linkerPath = environment["ALTERNATE_LINKER_PATH"].flatMap { $0.isEmpty ? nil : ["--ld-path=\($0)"] } ?? []
+        try await runTool((.name("clang"), [
+            "-x", "assembler", "-target", "arm64-apple-ios\(minimum)", "-isysroot", sdk,
+            "-dynamiclib", "-fuse-ld=lld", "-fapplication-extension",
+        ] + linkerPath + [
+            "-Xlinker", "-rpath", "-Xlinker", "@executable_path/Frameworks",
+            "-Xlinker", "-rpath", "-Xlinker", "@loader_path/Frameworks",
+            "-install_name", "@rpath/App.framework/App",
+            "-o", output.path, assembly.path,
+        ]), in: output.deletingLastPathComponent(), name: "clang (App.framework)")
+    }
+
     /// Dart kernel (`kernel_blob.bin`), the VM snapshot data and the assets, through Flutter's
     /// host-independent bundle build.
     private func buildBundle(into assets: URL) async throws {
         let target = environment["FLUTTER_TARGET"].flatMap { $0.isEmpty ? nil : $0 } ?? "lib/main.dart"
         var arguments = [
-            "build", "bundle", "--debug", "--target-platform=ios", "--target=\(target)",
+            "build", "bundle", mode.bundleFlag, "--target-platform=ios", "--target=\(target)",
             "--asset-dir=\(assets.path)",
         ]
         if environment["TRACK_WIDGET_CREATION"]?.lowercased() == "true" {
@@ -225,20 +338,27 @@ struct FlutterBackend {
 
     /// The device slice of the engine's Flutter.xcframework for this Flutter's engine revision,
     /// downloaded once from Flutter's artifact storage.
-    private func engineFramework() async throws -> URL {
+    /// The engine revision this Flutter pins, which the engine download and gen_snapshot must match.
+    private func engineRevision() throws -> String {
         let versionFile = flutterRoot.appending(path: "bin/internal/engine.version")
         guard let revision = try? String(contentsOf: versionFile, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !revision.isEmpty else {
             throw Console.Error("Could not read the Flutter engine revision from \(versionFile.path)")
         }
-        let directory = d.persistentDirectory.appending(path: "flutter-engine/\(revision)/ios")
+        return revision
+    }
+
+    private func engineFramework() async throws -> URL {
+        let revision = try engineRevision()
+        let artifact = mode.engineArtifact
+        let directory = d.persistentDirectory.appending(path: "flutter-engine/\(revision)/\(artifact)")
         let framework = directory.appending(path: "Flutter.xcframework/ios-arm64/Flutter.framework")
         if FileManager.default.fileExists(atPath: framework.appending(path: "Flutter").path) {
             return framework
         }
 
-        d.out.print("Downloading the Flutter engine for iOS (\(revision.prefix(10)))...")
-        let url = URL(string: "https://storage.googleapis.com/flutter_infra_release/flutter/\(revision)/ios/artifacts.zip")!
+        d.out.print("Downloading the Flutter engine for iOS (\(artifact), \(revision.prefix(10)))...")
+        let url = URL(string: "https://storage.googleapis.com/flutter_infra_release/flutter/\(revision)/\(artifact)/artifacts.zip")!
         let (_, body) = try await d.httpClient.makeRequest(HTTPRequest(url: url))
         let staging = directory.deletingLastPathComponent().appending(path: "ios.staging")
         try? FileManager.default.removeItem(at: staging)
