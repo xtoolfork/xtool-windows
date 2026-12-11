@@ -126,7 +126,7 @@ struct LaunchCommand: AsyncParsableCommand {
         if let symbols, !symbols.isInstalled {
             d.out.print("""
             Note: no system symbols for this iOS build, so lldb reads system libraries from the device \
-            (slow). Extract the device's dyld shared cache dylibs into \(symbols.directory.path)
+            (slow). `xtool symbols` sets them up in \(symbols.directory.path)
             """)
         }
         // memory-module-load-level: without the device's shared cache on disk lldb reads every system

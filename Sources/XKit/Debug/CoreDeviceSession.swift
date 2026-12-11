@@ -47,8 +47,11 @@ public final class CoreDeviceSession: Sendable {
         guard FileManager.default.fileExists(atPath: pairingFile.path) else {
             throw NetworkUnavailable.notPaired
         }
-        guard let address = try Idevice.Device.list()
-            .first(where: { $0.udid == udid && $0.connection == .network })?.address else {
+        // usbmuxd lists the device with Wi-Fi sync; a device paired over the network
+        // (`pairOverNetwork`) may not be listed, so fall back to the address it was paired at.
+        let listed = try Idevice.Device.list()
+            .first(where: { $0.udid == udid && $0.connection == .network })?.address
+        guard let address = listed ?? Self.savedAddress(for: pairingFile) else {
             throw NetworkUnavailable.notOnNetwork
         }
         session = try Session(address: address, hostname: Self.hostname, pairingFile: pairingFile)
@@ -60,6 +63,7 @@ public final class CoreDeviceSession: Sendable {
     public enum NetworkUnavailable: Error, CustomStringConvertible {
         case notPaired
         case notOnNetwork
+        case noIdentity
 
         public var description: String {
             switch self {
@@ -67,6 +71,8 @@ public final class CoreDeviceSession: Sendable {
                 "no Wi-Fi pairing with this device; connect it over USB once and run `xtool devices pair`"
             case .notOnNetwork:
                 "the device isn't on the network (Wi-Fi sync on, same network as this computer?)"
+            case .noIdentity:
+                "the device didn't report its UDID"
             }
         }
     }
@@ -86,6 +92,45 @@ public final class CoreDeviceSession: Sendable {
         #else
         throw Unavailable()
         #endif
+    }
+
+    /// Pairs this computer with the device at `address` over Wi-Fi, with no cable: the device shows
+    /// a PIN, which `pin` returns. Writes the pairing to `pairingFile(udid)` and the address next to
+    /// it, and returns the device's UDID.
+    public static func pairOverNetwork(
+        address: String,
+        pairingFile: (_ udid: String) -> URL,
+        pin: @escaping @Sendable () -> String?
+    ) throws -> String {
+        #if XTL_IDEVICE
+        let staging = FileManager.default.temporaryDirectory
+            .appending(path: "xtool-pairing-\(UUID().uuidString).plist")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let session = try Session(address: address, hostname: hostname, pairingFile: staging, pin: pin)
+        guard case .string(let udid)? = try session.info().properties["UniqueDeviceID"] else {
+            throw NetworkUnavailable.noIdentity
+        }
+        let file = pairingFile(udid)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: staging, to: file)
+        try Data(address.utf8).write(to: addressFile(for: file))
+        return udid
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    private static func addressFile(for pairingFile: URL) -> URL {
+        pairingFile.deletingPathExtension().appendingPathExtension("address")
+    }
+
+    private static func savedAddress(for pairingFile: URL) -> String? {
+        (try? Data(contentsOf: addressFile(for: pairingFile)))
+            .flatMap { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The name the device lists this computer under.
@@ -108,6 +153,31 @@ public final class CoreDeviceSession: Sendable {
     public func launch(bundleID: String, arguments: [String], suspended: Bool) throws -> UInt64 {
         #if XTL_IDEVICE
         try session.launch(bundleID: bundleID, arguments: arguments, suspended: suspended)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// Downloads the device's dyld shared cache into `directory` (each file at its device path,
+    /// `System/Library/Caches/com.apple.dyld/...`). Returns the device paths written.
+    public func fetchSymbols(
+        into directory: URL,
+        progress: (@Sendable (_ done: UInt64, _ total: UInt64) -> Void)? = nil
+    ) throws -> [String] {
+        #if XTL_IDEVICE
+        try session.fetchSymbols(into: directory, progress: progress).map(\.path)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// The device's iOS version and build from the tunnel handshake.
+    public func osVersion() throws -> (version: String, build: String)? {
+        #if XTL_IDEVICE
+        let properties = try session.info().properties
+        guard case .string(let version)? = properties["OSVersion"] ?? properties["ProductVersion"],
+              case .string(let build)? = properties["BuildVersion"] else { return nil }
+        return (version, build)
         #else
         throw Unavailable()
         #endif
