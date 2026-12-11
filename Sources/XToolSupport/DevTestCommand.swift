@@ -11,8 +11,9 @@ struct DevTestCommand: AsyncParsableCommand {
         abstract: "Build and run XCTest tests on a device",
         discussion: """
         Builds the project's test bundles (SwiftPM test targets, Xcode unit test targets without a \
-        host app), wraps each in an XCTest runner app, installs it and runs it on the device. \
-        Exits with a failure if any test fails.
+        host app, Xcode UI test targets), wraps each in an XCTest runner app, installs it and runs \
+        it on the device. UI tests also build and install their target application (the target's \
+        TEST_TARGET_NAME). Exits with a failure if any test fails.
         """
     )
 
@@ -51,67 +52,90 @@ struct DevTestCommand: AsyncParsableCommand {
         let coordinator = try await BuildCoordinator(description: description)
         defer { await coordinator.close() }
 
-        var tests = await coordinator.testTargets(named: targets.isEmpty ? nil : targets)
-        // Unless asked for by name, UI test targets (not supported yet) are skipped.
-        if targets.isEmpty {
-            for uiTest in tests where uiTest.isUITest {
-                d.out.print("Skipping UI test target \(uiTest.name): only unit tests are supported so far.", stream: .stderr)
-            }
-            tests.removeAll(where: { $0.isUITest })
-        }
+        let tests = await coordinator.testTargets(named: targets.isEmpty ? nil : targets)
         guard !tests.isEmpty else {
             throw Console.Error(targets.isEmpty
                 ? "No test targets in the project."
                 : "No test targets named \(targets.joined(separator: ", ")).")
         }
-        if let uiTest = tests.first(where: \.isUITest) {
-            throw Console.Error("\(uiTest.name) is a UI test target; only unit tests are supported so far.")
+        // UI tests drive an app of the project, built and installed along with them.
+        var targetApps: [String: (guid: String, name: String)] = [:]
+        for test in tests where test.isUITest {
+            guard let app = try await coordinator.uiTestTargetApplication(of: test.guid) else {
+                throw Console.Error(
+                    "UI test target \(test.name) has no target application (TEST_TARGET_NAME naming an app target)."
+                )
+            }
+            targetApps[test.guid] = app
         }
 
         let build = ProjectBuildOperation(buildCoordinator: coordinator, verbose: packOptions.verbose)
-        try await build.perform(coordinator.createBuildOperation(targets: tests.map(\.guid)))
+        let appGUIDs = Set(targetApps.values.map(\.guid))
+        try await build.perform(coordinator.createBuildOperation(targets: tests.map(\.guid) + appGUIDs.sorted()))
         d.out.print()
 
         let sdk = try DarwinSDK.current().orThrow(Console.Error("Darwin SDK not installed"))
-        var runners: [(name: String, url: URL)] = []
+        var runners: [(name: String, url: URL, targetApp: URL?)] = []
         for test in tests {
             let bundle = try await coordinator.builtProduct(of: test.guid)
             let runner = try XCTestRunnerAssembler(sdk: sdk).assemble(
                 testBundle: bundle, into: URL(filePath: "xtool").absoluteURL
             )
             d.out.print("Wrote to \(runner.path)")
-            runners.append((test.name, runner))
+            let targetApp: URL? = if let app = targetApps[test.guid] {
+                try await coordinator.builtProduct(of: app.guid)
+            } else {
+                nil
+            }
+            runners.append((test.name, runner, targetApp))
         }
         if buildOnly { return }
 
         guard DeviceTestRunner.isAvailable else { throw CoreDeviceSession.Unavailable() }
         let token = try AuthToken.saved()
         let client = try await connectionOptions.client()
-        var failed = 0
-        for runner in runners {
-            d.out.print("Installing \(runner.name) to device: \(client.deviceName) (udid: \(client.udid))")
+        func install(_ app: URL, as name: String) async throws -> String {
+            d.out.print("Installing \(name) to device: \(client.deviceName) (udid: \(client.udid))")
             let installDelegate = XToolInstallerDelegate()
             let installer = IntegratedInstaller(auth: token.authData(), delegate: installDelegate)
-            let bundleID: String
             do {
-                bundleID = try await installer.install(
-                    app: runner.url,
+                let bundleID = try await installer.install(
+                    app: app,
                     udid: client.udid,
                     lookupMode: .only(client.connectionType),
                     configureDevice: false,
                 )
                 await installDelegate.finish()
                 d.out.print()
+                return bundleID
             } catch {
                 await installDelegate.finish()
                 throw error
             }
+        }
+
+        var failed = 0
+        // An app shared by several UI test targets is installed once.
+        var installedApps: [URL: String] = [:]
+        for runner in runners {
+            var targetBundleID: String?
+            if let app = runner.targetApp {
+                if let installed = installedApps[app] {
+                    targetBundleID = installed
+                } else {
+                    let bundleID = try await install(app, as: app.deletingPathExtension().lastPathComponent)
+                    installedApps[app] = bundleID
+                    targetBundleID = bundleID
+                }
+            }
+            let bundleID = try await install(runner.url, as: runner.name)
 
             d.out.print("Running \(runner.name)")
             let printer = TestEventPrinter()
             failed += try await DeviceTestRunner.run(
                 udid: client.udid,
                 runnerBundleID: bundleID,
+                targetBundleID: targetBundleID,
                 onlyTesting: onlyTesting.isEmpty ? nil : onlyTesting,
                 timeoutSeconds: timeout
             ) { printer.print($0) }

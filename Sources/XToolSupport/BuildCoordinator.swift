@@ -325,10 +325,22 @@ public actor BuildCoordinator {
             guard case let .target(target) = base,
                   target.productType == .unitTest || target.productType == .uiTest else { return nil }
             // SwiftPM names the bundle target `<Tests>-product`.
-            let name = target.name.withoutSuffix("-product")
+            let name = target.name.hasSuffix("-product") ? String(target.name.dropLast("-product".count)) : target.name
             guard names?.contains(name) ?? true else { return nil }
             return (target.id.value, name, target.productType == .uiTest)
         }
+    }
+
+    /// The app a UI test target drives: its `TEST_TARGET_NAME` (what Xcode's "Target Application"
+    /// sets), as the GUID of that application target. nil if unset or not an app in the workspace.
+    func uiTestTargetApplication(of guid: String) async throws -> (guid: String, name: String)? {
+        let name = try await evaluate("$(TEST_TARGET_NAME)", guid)
+        guard !name.isEmpty else { return nil }
+        return description.pif.workspace.projects.flatMap(\.targets).lazy.compactMap { base in
+            guard case let .target(target) = base, target.name == name,
+                  target.productType == .application else { return nil }
+            return (target.id.value, name)
+        }.first
     }
 
     /// Builds `guids` (with their dependencies) instead of the main product.
@@ -338,10 +350,12 @@ public actor BuildCoordinator {
         return try await sessionManager.createBuildOperation(request: request)
     }
 
-    /// The built product of `guid` (e.g. `…/Debug-iphoneos/DemoKitTests.xctest`).
+    /// The built product of `guid` (e.g. `…/Debug-iphoneos/DemoKitTests.xctest`). `TARGET_BUILD_DIR`,
+    /// not `BUILT_PRODUCTS_DIR`: a UI test bundle is built inside its runner
+    /// (`…/<Tests>-Runner.app/PlugIns/<Tests>.xctest`).
     func builtProduct(of guid: String) async throws -> URL {
         let name = try await evaluate("$(FULL_PRODUCT_NAME)", guid)
-        return URL(filePath: try await evaluate("$(BUILT_PRODUCTS_DIR)", guid)).appending(path: name)
+        return URL(filePath: try await evaluate("$(TARGET_BUILD_DIR)", guid)).appending(path: name)
     }
 
     struct SourceFile: Sendable {
