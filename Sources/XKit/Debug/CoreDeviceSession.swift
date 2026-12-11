@@ -60,10 +60,45 @@ public final class CoreDeviceSession: Sendable {
         #endif
     }
 
+    /// Opens the tunnel over Wi-Fi straight to lockdown at `address` (TCP 62078) with the
+    /// computer's lockdown pairing record, without usbmuxd listing the device.
+    public init(lockdownAddress address: String, pairingRecord: URL) throws {
+        #if XTL_IDEVICE
+        session = try Session(lockdownAddress: address, pairingRecord: pairingRecord)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// Where usbmuxd keeps the computer's lockdown pairing records.
+    public static var lockdownRecordsDirectory: URL {
+        #if os(Windows)
+        let base = ProcessInfo.processInfo.environment["ProgramData"] ?? "C:/ProgramData"
+        return URL(fileURLWithPath: base).appending(path: "Apple/Lockdown", directoryHint: .isDirectory)
+        #elseif os(macOS)
+        return URL(fileURLWithPath: "/var/db/lockdown", isDirectory: true)
+        #else
+        return URL(fileURLWithPath: "/var/lib/lockdown", isDirectory: true)
+        #endif
+    }
+
+    /// The lockdown pairing record for `udid`, or the only device record there is.
+    public static func lockdownRecord(udid: String?) throws -> URL {
+        let directory = lockdownRecordsDirectory
+        if let udid { return directory.appending(path: "\(udid).plist") }
+        let records = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { $0.hasSuffix(".plist") && $0 != "SystemConfiguration.plist" }
+        guard records.count == 1 else {
+            throw NetworkUnavailable.ambiguousRecord(records.count)
+        }
+        return directory.appending(path: records[0])
+    }
+
     public enum NetworkUnavailable: Error, CustomStringConvertible {
         case notPaired
         case notOnNetwork
         case noIdentity
+        case ambiguousRecord(Int)
 
         public var description: String {
             switch self {
@@ -73,6 +108,10 @@ public final class CoreDeviceSession: Sendable {
                 "the device isn't on the network (Wi-Fi sync on, same network as this computer?)"
             case .noIdentity:
                 "the device didn't report its UDID"
+            case .ambiguousRecord(let count):
+                count == 0
+                    ? "no lockdown pairing record on this computer; connect the device by USB and trust it once"
+                    : "\(count) paired devices; pick one with --udid"
             }
         }
     }

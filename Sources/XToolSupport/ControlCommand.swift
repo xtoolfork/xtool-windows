@@ -21,15 +21,28 @@ struct ControlCommand: AsyncParsableCommand {
         ]
     )
 
+    /// Reaches the device by IP instead of through Apple Mobile Device Service.
+    struct Target: ParsableArguments {
+        @Option(help: "The device's IP on Wi-Fi: talk to it directly, with this computer's lockdown pairing")
+        var address: String?
+    }
+
     /// A tunnel to the chosen device with the developer disk image mounted.
-    static func session(_ options: ConnectionOptions) async throws -> CoreDeviceSession {
+    static func session(_ options: ConnectionOptions, _ target: Target) async throws -> CoreDeviceSession {
         guard CoreDeviceSession.isAvailable else { throw Console.Error("\(CoreDeviceSession.Unavailable())") }
-        let client = try await options.client()
-        let session = switch client.connectionType {
-        case .usb:
-            try CoreDeviceSession(udid: client.udid)
-        case .network:
-            try CoreDeviceSession(networkUDID: client.udid, pairingFile: PairCommand.pairingFile(udid: client.udid))
+        let session: CoreDeviceSession
+        if let address = target.address {
+            session = try CoreDeviceSession(
+                lockdownAddress: address, pairingRecord: CoreDeviceSession.lockdownRecord(udid: options.base.udid)
+            )
+        } else {
+            let client = try await options.client()
+            session = switch client.connectionType {
+            case .usb:
+                try CoreDeviceSession(udid: client.udid)
+            case .network:
+                try CoreDeviceSession(networkUDID: client.udid, pairingFile: PairCommand.pairingFile(udid: client.udid))
+            }
         }
         if let sdk = try DarwinSDK.current(), sdk.iOSDeveloperDiskImageDirectory.dirExists {
             try session.mountDeveloperDiskImage(from: sdk.iOSDeveloperDiskImageDirectory)
@@ -43,12 +56,13 @@ struct ControlCommand: AsyncParsableCommand {
         )
 
         @OptionGroup var connectionOptions: ConnectionOptions
+        @OptionGroup var target: ControlCommand.Target
 
         @Option(name: .shortAndLong, help: "Output file (.png or .jpg)")
         var output = "screenshot.png"
 
         func run() async throws {
-            let session = try await ControlCommand.session(connectionOptions)
+            let session = try await ControlCommand.session(connectionOptions, target)
             let jpeg = output.lowercased().hasSuffix(".jpg") || output.lowercased().hasSuffix(".jpeg")
             let image = try session.screenshot(jpeg: jpeg)
             try image.write(to: URL(fileURLWithPath: output))
@@ -62,12 +76,13 @@ struct ControlCommand: AsyncParsableCommand {
         )
 
         @OptionGroup var connectionOptions: ConnectionOptions
+        @OptionGroup var target: ControlCommand.Target
         @Argument var x: Double
         @Argument var y: Double
 
         func run() async throws {
             try ControlCommand.checkFractions(x, y)
-            try await ControlCommand.session(connectionOptions).tap(x: x, y: y)
+            try await ControlCommand.session(connectionOptions, target).tap(x: x, y: y)
         }
     }
 
@@ -77,6 +92,7 @@ struct ControlCommand: AsyncParsableCommand {
         )
 
         @OptionGroup var connectionOptions: ConnectionOptions
+        @OptionGroup var target: ControlCommand.Target
         @Argument var x1: Double
         @Argument var y1: Double
         @Argument var x2: Double
@@ -87,7 +103,7 @@ struct ControlCommand: AsyncParsableCommand {
 
         func run() async throws {
             try ControlCommand.checkFractions(x1, y1, x2, y2)
-            try await ControlCommand.session(connectionOptions)
+            try await ControlCommand.session(connectionOptions, target)
                 .swipe(from: (x1, y1), to: (x2, y2), steps: steps)
         }
     }
@@ -98,10 +114,11 @@ struct ControlCommand: AsyncParsableCommand {
         )
 
         @OptionGroup var connectionOptions: ConnectionOptions
+        @OptionGroup var target: ControlCommand.Target
         @Argument var text: String
 
         func run() async throws {
-            try await ControlCommand.session(connectionOptions).type(text)
+            try await ControlCommand.session(connectionOptions, target).type(text)
         }
     }
 
@@ -125,13 +142,14 @@ struct ControlCommand: AsyncParsableCommand {
         }
 
         @OptionGroup var connectionOptions: ConnectionOptions
+        @OptionGroup var target: ControlCommand.Target
         @Argument(help: "home, lock, volume-up or volume-down") var button: Button
 
         @Option(help: "How long to hold it, in milliseconds")
         var hold: UInt64 = 100
 
         func run() async throws {
-            try await ControlCommand.session(connectionOptions)
+            try await ControlCommand.session(connectionOptions, target)
                 .pressButton(usagePage: 0x0C, usage: button.usage, holdMilliseconds: hold)
         }
     }
