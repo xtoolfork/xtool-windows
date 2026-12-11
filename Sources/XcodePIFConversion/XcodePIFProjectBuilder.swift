@@ -17,8 +17,16 @@ struct XcodePIFProjectBuilder {
     }
 
     mutating func buildProject(in projects: OrderedDictionary<URL, XcodeLoadedProject>) throws -> XPIF.Project {
+        // A folder holding a Package.swift is a local package to Xcode, even when it also sits in
+        // a phase (older projects list a dragged-in package under Copy Bundle Resources): Xcode
+        // builds it as a package and never copies the folder into the product.
+        let localPackageIDs = Set(loaded.references.compactMap { entry -> XPIF.GUID? in
+            guard case .file = entry.reference, let url = entry.url,
+                  FileManager.default.fileExists(atPath: url.appending(path: "Package.swift").path) else { return nil }
+            return entry.reference.id
+        })
         // Resolve memberships after all referenced projects and their products have been loaded.
-        for (referenceID, membership) in loaded.memberships {
+        for (referenceID, membership) in loaded.memberships where !localPackageIDs.contains(referenceID) {
             let ref: XPIF.BuildFile.Ref = if let targetID = loaded.products[referenceID] {
                 .targetProduct(id: targetID)
             } else {

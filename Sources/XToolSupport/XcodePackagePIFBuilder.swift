@@ -103,19 +103,24 @@ struct XcodePackagePIFBuilder {
 
     static func manifest(references: [XcodePIFBuilder.PackageReference]) throws -> String {
         var dependencies: [String: String] = [:]
+        // As in Xcode, a local package overrides a remote one with the same identity (a package's
+        // own example project lists its repository and also `..`).
+        let localIdentities = Set(references.compactMap { reference -> String? in
+            guard case .local(let local) = reference.package.location else { return nil }
+            return localIdentity(local.path, sourceRoot: reference.sourceRoot)
+        })
         for reference in references {
             let identity: String
             var arguments: String
             switch reference.package.location {
             case .local(let local):
-                let sourceRoot = URL(filePath: reference.sourceRoot.path, directoryHint: .isDirectory)
-                let url = URL(fileURLWithPath: local.path, relativeTo: sourceRoot)
-                    .standardizedFileURL.resolvingSymlinksInPath()
+                let url = localURL(local.path, sourceRoot: reference.sourceRoot)
                 identity = url.lastPathComponent.lowercased()
                 arguments = "path: \(String(reflecting: url.path))"
             case .remote(let remote):
                 let component = (remote.repositoryURL as NSString).lastPathComponent
                 identity = (component.hasSuffix(".git") ? String(component.dropLast(4)) : component).lowercased()
+                if localIdentities.contains(identity) { continue }
                 guard let constraint = remote.versionConstraint else {
                     throw Console.Error("Swift package '\(remote.repositoryURL)' needs a version, branch, or revision requirement.")
                 }
@@ -143,6 +148,15 @@ struct XcodePackagePIFBuilder {
         )
 
         """
+    }
+
+    private static func localURL(_ path: String, sourceRoot: URL) -> URL {
+        URL(fileURLWithPath: path, relativeTo: URL(filePath: sourceRoot.path, directoryHint: .isDirectory))
+            .standardizedFileURL.resolvingSymlinksInPath()
+    }
+
+    private static func localIdentity(_ path: String, sourceRoot: URL) -> String {
+        localURL(path, sourceRoot: sourceRoot).lastPathComponent.lowercased()
     }
 
     private static func requirement(_ constraint: XCSchema.SwiftPackageVersionConstraint) -> String {

@@ -77,7 +77,10 @@ struct XcodePackagePIFBuilderTests {
         #expect(manifest.contains("path: \(String(reflecting: root.appending(path: "Library").path))"))
         #expect(manifest.contains("traits: [\"A\", \"Z\"]"))
         let remote = remote(.version("1.2.3"))
-        #expect(throws: Console.Error.self) { try XcodePackagePIFBuilder.manifest(references: [first, remote]) }
+        // As in Xcode, a local package overrides a remote one with the same identity.
+        let overridden = try XcodePackagePIFBuilder.manifest(references: [remote, first])
+        #expect(overridden.components(separatedBy: ".package(").count == 2)
+        #expect(!overridden.contains("example.com"))
         #expect(throws: Console.Error.self) {
             try XcodePackagePIFBuilder.manifest(references: [remote, self.remote(.branch("main"))])
         }
