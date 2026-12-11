@@ -558,6 +558,26 @@ without `XTL_TEST_XCODE_APP`, as on Linux. Bugs the tests found on Windows, fixe
 Tests that need POSIX descriptors (nonblocking flags, `fcntl`) are `#if !os(Windows)`; pipe tests get
 a CRT descriptor from a duplicated pipe `HANDLE`.
 
+## Entitlements, Ctrl+C, Wi-Fi (2026-12-10)
+
+- Entitlements that only need their capability on the App ID weren't recognized, so a paid team's
+  profile lacked them and the install failed: Network Extension (its value is a list of provider
+  types, e.g. `packet-tunnel-provider`; was a Bool and commented out), Personal VPN
+  (`com.apple.developer.networking.vpn.api`), Associated Domains, iCloud, Game Center, Apple Pay,
+  Wallet, Data Protection, Wi-Fi info, Hotspot, AutoFill, ClassKit, ... (`EntitlementTypes+Capabilities.swift`,
+  values kept as declared). iCloud containers and merchant IDs still have to be assigned in the portal.
+- Ctrl+C: Windows has no signal sources; `SIGINT` was ignored, so only the build's children died and
+  xtool printed "Build failed". A console control handler cancels now (a second Ctrl+C ends the process).
+- Build scripts run by Git's `sh.exe`. Started from cmd or PowerShell its PATH is the Windows one,
+  without grep/sed/cut (React Native's `grep -q DEBUG=1` failed, so every build switched the prebuilt
+  React to Release and back). The script command puts `/usr/bin` first, as Git Bash does.
+- React Native's prebuilt switch spawns `tar`: Git's reads `C:` as a host. `.xcode.env.local` puts a
+  copy of Windows' tar first on the scripts' PATH (`%LOCALAPPDATA%\xtool\windows-tar`).
+- The bundle needs swift-build's resource bundles (`SwiftBuild_*.bundle`) next to xtool.exe.
+- Wi-Fi: `xtool pair` makes a remote pairing over USB (the device shows a PIN), saved under the
+  persistent directory; `xtool launch` / `dev run --launch/--debug` then open the CoreDevice tunnel
+  over the network (`_remotepairing._tcp` at the address usbmuxd reports for Wi-Fi sync).
+
 ## Decisions
 
 - xtool 2.x (`pre/2.x`), not 1.x: superset of `main`, what will ship.
