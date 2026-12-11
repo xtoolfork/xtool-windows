@@ -21,7 +21,11 @@ struct XcodeBuildDescriber {
             builder: builder,
             rootDirectory: project.base.rootDirectory
         ).build()
-        let workspace = try builder.build(packageProjects: packages)
+        var workspace = try builder.build(packageProjects: packages)
+        #if !os(macOS)
+        // Flutter's own iOS build backend needs macOS.
+        FlutterBackendCommand.redirectScripts(in: &workspace)
+        #endif
         Signposter.track("Generated Xcode PIF")
         let pif = try describe(pif: XPIF.Container(workspace: workspace))
         var targetSelection: BuildDescription.TargetSelection?

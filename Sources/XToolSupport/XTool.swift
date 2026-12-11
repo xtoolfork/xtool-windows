@@ -25,6 +25,7 @@ private struct XToolCommand: AsyncParsableCommand {
         version: "xtool \(XTool.version)",
         subcommands: [
             EmulateToolCommand.self,
+            FlutterBackendCommand.self,
         ],
         groupedSubcommands: [
             CommandGroup(
