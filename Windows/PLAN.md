@@ -22,7 +22,7 @@ Order: functionality first, then hardening, then release. ✅ done · 🔄 in pr
 |---|------|-------|
 | 2.1 | Code review findings (opencode) | ✅ fixed or answered in `opencode_for_claude/claude-responses.md` |
 | 2.2 | Unit tests compile and pass on Windows (debug build) | ✅ 152 tests in 24 suites pass (`validateXcode` cancels without an Xcode.app, as on Linux) |
-| 2.3 | Ctrl+C behaviour checked at runtime | 🔄 the build's process tree stops (xtool, sh, node, tar); a console control handler makes it "Cancelled." instead of "Build failed" (to check) |
+| 2.3 | Ctrl+C behaviour checked at runtime | ✅ the build's process tree stops; xtool prints "Cancelled." |
 | 2.4 | Resource compilers (actool, ibtool, momc, ...) installed into the SDK by `xtool sdk install` instead of copied by hand | ⏳ |
 | 2.5 | One setup script: Swift, vcpkg libs, Ruby + CocoaPods + MSYS2 curl, SDK | ⏳ |
 | 2.6 | `xtool.exe` exits 0xC0000135 without the Swift runtime on PATH: ship the runtime DLLs next to it | ⏳ |
@@ -80,8 +80,8 @@ libplist, openssl, lzma, zlib), the resource compilers (actool, ibtool, momc), `
 | # | Item | State |
 |---|------|-------|
 | 5.4 | Entitlements: Network Extension (array of provider types), Personal VPN, Associated Domains, iCloud, Game Center, Apple Pay, Wallet, Data Protection, Wi-Fi info, Hotspot, AutoFill, ClassKit, HLS low latency, custom protocol, user management turn on their capability for the App ID | ✅ tests; iCloud containers / merchant IDs still assigned in the portal |
-| 5.5 | Ctrl+C during build/install | 🔄 see 2.3 |
-| 5.8 | React Native without `RCT_USE_RN_DEP=0` | ⏳ |
+| 5.5 | Ctrl+C during build/install | ✅ see 2.3 |
+| 5.8 | React Native without `RCT_USE_RN_DEP=0` | ✅ pod install + build with ReactNativeDependencies |
 | 5.6 | Faster lldb: the device's shared cache symbols (no fetchsymbols in idevice yet) | ⏳ |
 | 5.7 | Wi-Fi: `xtool pair` (remote pairing over USB, PIN), then launch/debug through the network tunnel | 🔄 code in; device check with the user |
 | 5.9 | Hot reload on the device (upstream: macOS + simulator through xload) | ⏳ |
