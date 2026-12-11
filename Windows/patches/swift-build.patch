@@ -124,7 +124,7 @@ index 57ab5f1a..25f1a469 100644
              commandLine = ["/usr/bin/touch", "-c", input.absolutePath.str]
          }
 diff --git a/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift b/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift
-index fedc42f6..c57378b4 100644
+index fedc42f6..15293be0 100644
 --- a/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift
 +++ b/Sources/SWBTaskConstruction/TaskProducers/BuildPhaseTaskProducers/ShellScriptTaskProducer.swift
 @@ -10,6 +10,7 @@
@@ -164,21 +164,24 @@ index fedc42f6..c57378b4 100644
          let scriptFileNode = context.createNode(scriptFilePath)
          await appendGeneratedTasks(&tasks) { delegate in
              let scriptContents = OutputByteStream()
-@@ -201,7 +212,13 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
+@@ -201,7 +212,16 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
          let ruleInfo = ["PhaseScriptExecution", shellScriptBuildPhase.name, scriptFilePath.str]
          // NOTE: We must escape the script path, as `/bin/sh -c` will reevaluate.
          let execDescription = "Run custom shell script '\(shellScriptBuildPhase.name)'"
 +        #if os(Windows)
 +        // No /bin/sh here: use Git for Windows' sh (the usual POSIX shell on Windows), given the script
-+        // path with `/` since sh reads `\` as an escape.
-+        let commandLine = [Self.windowsShellPath.str, "-c", scriptFilePath.str.replacingOccurrences(of: "\\", with: "/").escaped]
++        // path with `/` since sh reads `\` as an escape. Its tools (grep, sed, cut, ...) come first on
++        // PATH, as in Git Bash: started from cmd or PowerShell, sh only gets the Windows PATH, which
++        // lacks them or has System32's `find` and `sort` instead.
++        let scriptCommand = "PATH=\"/usr/bin:$PATH\"; export PATH; exec " + scriptFilePath.str.replacingOccurrences(of: "\\", with: "/").escaped
++        let commandLine = [Self.windowsShellPath.str, "-c", scriptCommand]
 +        #else
          let commandLine = ["/bin/sh", "-c", scriptFilePath.str.escaped]
 +        #endif
  
          let isSandboxingEnabled: Bool
  
-@@ -321,3 +338,20 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
+@@ -321,3 +341,20 @@ final class ShellScriptTaskProducer: PhasedTaskProducer, TaskProducer, ShellBase
          context.shellScriptSpec.constructShellScriptTasks(cbc, delegate, ruleInfo: ruleInfo, commandLine: [executable] + arguments, environment: EnvironmentBindings(environment), workingDirectory: workingDirectory, inputs: [], outputs: [output], dependencyData: nil, execDescription: "Run external build tool", showEnvironment: target.passBuildSettingsInEnvironment, alwaysExecuteTask: true, enableSandboxing: context.shellScriptSpec.enableSandboxing)
      }
  }

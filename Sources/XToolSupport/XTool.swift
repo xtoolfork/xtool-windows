@@ -1,5 +1,9 @@
 import XCLIUtils
 import Foundation
+import ConcurrencyExtras
+#if os(Windows)
+import WinSDK
+#endif
 import XKit
 import ArgumentParser
 import XUtils
@@ -85,16 +89,43 @@ extension ParsableCommand where Self: SendableMetatype {
             }
         }
 
+        #if os(Windows)
+        // No signal sources on Windows: Ctrl+C (and Ctrl+Break) arrive on a console control handler.
+        // The first one cancels; another one gets the default handling, which ends the process.
+        ConsoleInterrupt.install { task.cancel() }
+        #else
         signal(SIGINT, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGINT)
         source.setEventHandler { task.cancel() }
         source.resume()
+        #endif
 
         cont.finish()
 
         await task.value
     }
 }
+
+#if os(Windows)
+private enum ConsoleInterrupt {
+    private static let onInterrupt = LockIsolated<(@Sendable () -> Void)?>(nil)
+
+    static func install(_ handler: @escaping @Sendable () -> Void) {
+        onInterrupt.setValue(handler)
+        SetConsoleCtrlHandler({ event in
+            guard event == DWORD(CTRL_C_EVENT) || event == DWORD(CTRL_BREAK_EVENT) else { return false }
+            // take the handler: a second press isn't handled here
+            let handler = ConsoleInterrupt.onInterrupt.withValue { value in
+                defer { value = nil }
+                return value
+            }
+            guard let handler else { return false }
+            handler()
+            return true
+        }, true)
+    }
+}
+#endif
 
 extension XTool {
     fileprivate static func configureLogging() {
