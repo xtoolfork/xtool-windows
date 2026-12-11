@@ -50,6 +50,7 @@ private struct XToolCommand: AsyncParsableCommand {
                 name: "Device",
                 subcommands: [
                     DevicesCommand.self,
+                    AppsCommand.self,
                     InstallCommand.self,
                     UninstallCommand.self,
                     LaunchCommand.self,
