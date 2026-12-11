@@ -128,7 +128,7 @@ struct ControlCommand: AsyncParsableCommand {
         )
 
         enum Button: String, ExpressibleByArgument, CaseIterable {
-            case home, lock, volumeUp = "volume-up", volumeDown = "volume-down"
+            case home, lock, volumeUp = "volume-up", volumeDown = "volume-down", globe
 
             /// HID Consumer page usages.
             var usage: UInt32 {
@@ -137,13 +137,15 @@ struct ControlCommand: AsyncParsableCommand {
                 case .lock: 0x30
                 case .volumeUp: 0xE9
                 case .volumeDown: 0xEA
+                // AC Next Keyboard Layout Select: switches the hardware keyboard layout.
+                case .globe: 0x29D
                 }
             }
         }
 
         @OptionGroup var connectionOptions: ConnectionOptions
         @OptionGroup var target: ControlCommand.Target
-        @Argument(help: "home, lock, volume-up or volume-down") var button: Button
+        @Argument(help: "home, lock, volume-up, volume-down or globe (next keyboard layout)") var button: Button
 
         @Option(help: "How long to hold it, in milliseconds")
         var hold: UInt64 = 100
