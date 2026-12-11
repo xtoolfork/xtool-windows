@@ -20,6 +20,9 @@ struct AppsCommand: AsyncParsableCommand {
     @Flag(name: .long, help: "Print bundle identifiers only, one per line")
     var plain = false
 
+    @Flag(name: .long, help: "Also print each app's signer and type")
+    var details = false
+
     struct App: Decodable, Sendable {
         var CFBundleIdentifier: String
         var CFBundleDisplayName: String?
@@ -37,9 +40,10 @@ struct AppsCommand: AsyncParsableCommand {
             // developer/distribution SignerIdentity instead.
             guard ApplicationType != "System", ApplicationType != "Internal" else { return nil }
             guard let signer = SignerIdentity else { return nil }
-            if signer.contains("App Store") { return nil }
-            if signer.contains("Apple Development") || signer.contains("Apple Developer") {
-                return "developer-signed"
+            // App Store and TestFlight apps are re-signed by Apple under this identity.
+            if signer == "Apple iPhone OS Application Signing" { return nil }
+            if signer.hasPrefix("Apple Development") || signer.hasPrefix("iPhone Developer") {
+                return "developer-signed: \(signer)"
             }
             if signer.contains("Distribution") { return "enterprise/distribution" }
             return "not App Store"
@@ -102,6 +106,9 @@ struct AppsCommand: AsyncParsableCommand {
             var line = "\(app.name)  (\(app.CFBundleIdentifier))  \(app.version)"
             if let origin = app.origin {
                 line += "  [\(origin)]"
+            }
+            if details {
+                line += "  type=\(app.ApplicationType ?? "-") signer=\(app.SignerIdentity ?? "-")"
             }
             d.out.print(line)
         }
