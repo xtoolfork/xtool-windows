@@ -82,11 +82,11 @@ libplist, openssl, lzma, zlib), the resource compilers (actool, ibtool, momc), `
 | 5.4 | Entitlements: Network Extension (array of provider types), Personal VPN, Associated Domains, iCloud, Game Center, Apple Pay, Wallet, Data Protection, Wi-Fi info, Hotspot, AutoFill, ClassKit, HLS low latency, custom protocol, user management turn on their capability for the App ID | ✅ tests; iCloud containers / merchant IDs still assigned in the portal |
 | 5.5 | Ctrl+C during build/install | ✅ see 2.3 |
 | 5.8 | React Native without `RCT_USE_RN_DEP=0` | ✅ pod install + build with ReactNativeDependencies |
-| 5.6 | Faster lldb: the device's shared cache symbols (no fetchsymbols in idevice yet) | ⏳ |
+| 5.6 | Faster lldb: the device's shared cache symbols (no fetchsymbols in idevice yet) | 🔄 iOS 27.2.1 IPSW for iPhone13,2 downloaded and verified; next: extract the dyld cache, `--sysroot` for lldb |
 | 5.7 | Wi-Fi: `xtool pair` (remote pairing over USB, PIN), then launch/debug through the network tunnel | 🔄 code in; device check with the user |
 | 5.9 | Hot reload on the device (upstream: macOS + simulator through xload) | ⏳ |
-| 5.10 | XCUITest | ⏳ |
-| 5.12 | Flutter | ⏳ last |
+| 5.10 | XCUITest | 🔄 `dev test` builds UI test runners with their target app (WrappingHStackExample); running on the iPhone with the user |
+| 5.12 | Flutter | 🔄 debug: `xtool dev build` of a `flutter create` app gives Runner.app with App.framework (kernel, assets) and Flutter.framework (`xtool flutter-backend` replaces xcode_backend.sh); device run with the user; release needs gen_snapshot for iOS on Windows |
 
 Also found: build scripts started from cmd/PowerShell had no grep/sed (Git's /usr/bin goes first now,
 as in Git Bash); Git's tar in React Native's prebuilt switch (Windows' tar on the scripts' PATH); the
