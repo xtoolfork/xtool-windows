@@ -104,7 +104,9 @@ struct DevVSCodeCommand: AsyncParsableCommand {
                         // without the device's shared cache lldb reads system libraries from device memory;
                         // `partial` is ~10x faster to the first breakpoint (see LaunchCommand)
                         "settings set target.memory-module-load-level partial",
-                        "platform select remote-ios",
+                        // `xtool dev run --debug` writes the platform selection, with the device's
+                        // system symbols as sysroot when xtool has them
+                        "command source -s 1 \"${workspaceFolder}/xtool/platform.lldb\"",
                         "process connect -p gdb-remote connect://127.0.0.1:\(port)",
                         "process attach -n \(executable)",
                     ],

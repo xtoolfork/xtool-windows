@@ -63,7 +63,11 @@ struct LaunchCommand: AsyncParsableCommand {
                 session = nil
             }
             if let session {
-                try await launch(over: session, bundleID: bundleID, arguments: args, debug: debug, debugPort: debugPort)
+                let symbols = debug ? DeviceSymbols.lookup(for: client.device) : nil
+                try await launch(
+                    over: session, bundleID: bundleID, arguments: args, debug: debug, debugPort: debugPort,
+                    symbols: symbols
+                )
                 return
             }
         }
@@ -96,7 +100,8 @@ struct LaunchCommand: AsyncParsableCommand {
         bundleID: String,
         arguments args: [String],
         debug: Bool,
-        debugPort: UInt16?
+        debugPort: UInt16?,
+        symbols: (directory: URL, isInstalled: Bool)?
     ) async throws {
         // Process control and debugserver come from the developer disk image.
         if let sdk = try DarwinSDK.current(), sdk.iOSDeveloperDiskImageDirectory.dirExists {
@@ -112,6 +117,18 @@ struct LaunchCommand: AsyncParsableCommand {
         guard debug else { return }
 
         let port = try session.startDebugserverBridge(port: debugPort ?? 0)
+        let platform = DeviceSymbols.platformCommand(sysroot: symbols.flatMap { $0.isInstalled ? $0.directory : nil })
+        // Editors source this (`xtool dev vscode`), so they pick up the device's symbols too.
+        let projectOutput = URL(filePath: "xtool", directoryHint: .isDirectory)
+        if projectOutput.dirExists {
+            try? (platform + "\n").write(to: projectOutput.appending(path: "platform.lldb"), atomically: true, encoding: .utf8)
+        }
+        if let symbols, !symbols.isInstalled {
+            d.out.print("""
+            Note: no system symbols for this iOS build, so lldb reads system libraries from the device \
+            (slow). Extract the device's dyld shared cache dylibs into \(symbols.directory.path)
+            """)
+        }
         // memory-module-load-level: without the device's shared cache on disk lldb reads every system
         // library from device memory; `partial` skips what it can't use anyway (the in-memory symbol
         // names are <redacted>) and took the first breakpoint from ~106 s to ~9 s on iOS 27.
@@ -119,7 +136,7 @@ struct LaunchCommand: AsyncParsableCommand {
         d.out.print("""
         Launched suspended, pid \(pid). In lldb (`target create <app binary>` first for symbols):
           settings set target.memory-module-load-level partial
-          platform select remote-ios
+          \(platform)
           process connect -p gdb-remote connect://127.0.0.1:\(port)
           process attach -p \(pid)
         Serving debugserver on port \(port) until interrupted (Ctrl-C).
