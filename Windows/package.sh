@@ -71,6 +71,13 @@ while [ ${#queue[@]} -gt 0 ]; do
             | sed -n 's/^ *Name: \(.*\.[dD][lL][lL]\)$/\1/p' | sort -u)
 done
 
+# SwiftPM resource bundles (swift-build's platform specs, ...): found next to the executable at run time.
+shopt -s nullglob
+for bundle in "$products"/*.bundle "$products"/*.resources; do
+  cp -r "$bundle" "$stage/bin/"
+done
+shopt -u nullglob
+
 # The MSVC runtime the Swift runtime uses: Windows doesn't ship it (VC++ redistributable).
 for crt in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
   [ -f "$stage/bin/$crt" ] || { p=$(find_dll "$crt"); [ -n "$p" ] && cp "$p" "$stage/bin/"; }

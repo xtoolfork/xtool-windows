@@ -20,6 +20,23 @@ if Gem.win_platform?
   ENV['PATH'] = "#{File.join(__dir__, 'bin')};#{ENV['PATH']}"
 
   module XToolCocoaPodsWindows
+    # A per-user directory with a copy of Windows' tar.exe (System32 files can't be hard-linked
+    # without owning them), refreshed when Windows updates it. nil without one.
+    def self.windows_tar_dir
+      system_tar = File.join(ENV.fetch('SystemRoot', 'C:/Windows'), 'System32', 'tar.exe')
+      base = ENV['LOCALAPPDATA']
+      return nil unless base && File.exist?(system_tar)
+      dir = File.join(base, 'xtool', 'windows-tar')
+      copy = File.join(dir, 'tar.exe')
+      unless File.exist?(copy) && File.size(copy) == File.size(system_tar) && File.mtime(copy) >= File.mtime(system_tar)
+        FileUtils.mkdir_p(dir)
+        FileUtils.cp(system_tar, copy)
+      end
+      dir
+    rescue SystemCallError
+      nil
+    end
+
     # The first `dir/relative` that exists, walking up from `dir`.
     def self.find_up(dir, relative)
       loop do
@@ -107,8 +124,16 @@ if Gem.win_platform?
            (m = args.first.strip.match(/\Aecho '([^']*)' > (\S+)\z/))
           content = "#{m[1]}\n"
           if m[2].end_with?('.xcode.env.local')
-            bin = File.join(__dir__, 'bin').tr('\\', '/').sub(/\A([A-Za-z]):/) { "/#{$1.downcase}" }
-            content += "export PATH=\"#{bin}:$PATH\"\n"
+            to_posix = ->(path) { path.tr('\\', '/').sub(/\A([A-Za-z]):/) { "/#{$1.downcase}" } }
+            dirs = [to_posix.(File.join(__dir__, 'bin'))]
+            # Node scripts in build phases (React Native's replace-rncore-version.js) spawn `tar`,
+            # which finds Git's MSYS tar first: it reads `C:\...` as a remote host and can't create
+            # symlinks. A directory holding only Windows' tar (bsdtar) goes first. Not all of
+            # System32: its `find` and `sort` would shadow the POSIX ones.
+            if (tar_dir = XToolCocoaPodsWindows.windows_tar_dir)
+              dirs.unshift(to_posix.(tar_dir))
+            end
+            content += "export PATH=\"#{dirs.join(':')}:$PATH\"\n"
             # react-native-xcode.sh hands bundle.js `--config-cmd "'$NODE_BINARY' '.../cli.js' config"`,
             # which Node's execSync runs through cmd.exe, where single quotes don't quote.
             node = `where node 2>NUL`.lines.first.to_s.strip
@@ -298,12 +323,104 @@ if Gem.win_platform?
     end
   end
 
+  # Ruby's opendir fails past 260 characters (ENAMETOOLONG) even with long paths enabled, while
+  # files and mkdir work: FileUtils.cp_r/rm_rf, Find and Dir.glob then stop inside React Native's
+  # ReactNativeDependencies.xcframework (in the pod cache, the sandbox and the cleaner).
+  # FindFirstFileW with a \\?\ path has no such limit; it lists what opendir can't.
+  module XToolCocoaPodsWindows
+    module LongDirListing
+      require 'fiddle'
+      require 'fiddle/import'
+      extend Fiddle::Importer
+      dlload 'kernel32.dll'
+      extern 'void* FindFirstFileW(void*, void*)'
+      extern 'int FindNextFileW(void*, void*)'
+      extern 'int FindClose(void*)'
+
+      FIND_DATA_SIZE = 592 # WIN32_FIND_DATAW
+      NAME_OFFSET = 44     # cFileName
+      INVALID_HANDLE = (1 << (8 * Fiddle::SIZEOF_VOIDP)) - 1
+      UTF16_NUL = "\0".encode('UTF-16LE')
+
+      def self.children(path)
+        full = File.expand_path(path.to_s).tr('/', '\\')
+        prefixed = full.start_with?('\\\\') ? "\\\\?\\UNC\\#{full[2..]}" : "\\\\?\\#{full}"
+        pattern = "#{prefixed}\\*".encode('UTF-16LE') + UTF16_NUL
+        data = Fiddle::Pointer.malloc(FIND_DATA_SIZE, Fiddle::RUBY_FREE)
+        handle = FindFirstFileW(Fiddle::Pointer[pattern], data)
+        raise Errno::ENOENT, path.to_s if handle.to_i == INVALID_HANDLE
+        names = []
+        begin
+          loop do
+            name = data[NAME_OFFSET, 520].force_encoding('UTF-16LE')
+            name = name[0, name.index(UTF16_NUL) || name.length].encode('UTF-8')
+            names << name unless name == '.' || name == '..'
+            break if FindNextFileW(handle, data).zero?
+          end
+        ensure
+          FindClose(handle)
+        end
+        names
+      end
+
+      def children(path, **opts)
+        super
+      rescue Errno::ENAMETOOLONG
+        XToolCocoaPodsWindows::LongDirListing.children(path)
+      end
+
+      def entries(path, **opts)
+        super
+      rescue Errno::ENAMETOOLONG
+        ['.', '..'] + XToolCocoaPodsWindows::LongDirListing.children(path)
+      end
+
+      def each_child(path, **opts, &block)
+        return enum_for(:each_child, path, **opts) unless block
+        Dir.children(path, **opts).each(&block)
+        nil
+      end
+    end
+  end
+  Dir.singleton_class.prepend(XToolCocoaPodsWindows::LongDirListing)
+
+  module XToolCocoaPodsWindows
+    # React Native's prebuilt core switches Debug/Release in a build phase by deleting
+    # React.xcframework and extracting the other tarball. Interrupted there (Ctrl+C), the
+    # framework is gone while the marker may already name the configuration, so builds don't
+    # bring it back, and pod install, finding no framework, drops its search paths: every
+    # <React/...> import then fails. Put the Debug framework back from the tarball in Pods first.
+    module RestorePrebuiltReact
+      def install!
+        XToolCocoaPodsWindows::RestorePrebuiltReact.restore(sandbox.root.to_s)
+        super
+      end
+
+      def self.restore(pods)
+        dir = File.join(pods, 'React-Core-prebuilt')
+        return if !File.directory?(dir) || File.exist?(File.join(dir, 'React.xcframework'))
+        tarball = Dir.glob(File.join(pods, 'ReactNativeCore-artifacts', 'reactnative-core-*-debug.tar.gz')).first
+        script = XToolCocoaPodsWindows.find_up(pods, 'node_modules/react-native/scripts/replace-rncore-version.js')
+        return unless tarball && script
+        version = File.basename(tarball)[/reactnative-core-(.+)-debug\.tar\.gz/, 1]
+        Pod::UI.warn 'React.xcframework is missing (an interrupted Debug/Release switch); restoring it.'
+        File.write(File.join(dir, '.last_build_configuration'), 'Release')
+        # Windows' tar first: Git's reads C:\... as a remote host
+        path = [XToolCocoaPodsWindows.windows_tar_dir&.tr('/', '\\'), ENV['PATH']].compact.join(File::PATH_SEPARATOR)
+        Dir.chdir(pods) do
+          system({ 'PATH' => path }, 'node', script, '-c', 'Debug', '-r', version, '-p', pods)
+        end
+      end
+    end
+  end
+
   # Ruby 3 carries a prepend into Kernel through to every object that already includes it.
   Kernel.prepend(XToolCocoaPodsWindows::Backticks)
 
   require 'cocoapods'
   Pod::Executable.singleton_class.prepend(XToolCocoaPodsWindows::NodePaths)
   Pod::Sandbox::PathList.prepend(XToolCocoaPodsWindows::LongPathList)
+  Pod::Installer.prepend(XToolCocoaPodsWindows::RestorePrebuiltReact)
   Pod::Sandbox::HeadersStore.prepend(XToolCocoaPodsWindows::HeaderSymlinks)
   Pathname.prepend(XToolCocoaPodsWindows::SlashRelativePath)
   Pod::Specification::Consumer.prepend(XToolCocoaPodsWindows::WindowsHermesc)
