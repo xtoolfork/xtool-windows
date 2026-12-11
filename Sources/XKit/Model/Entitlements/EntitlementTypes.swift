@@ -17,12 +17,13 @@ extension EntitlementContainer {
         TeamIdentifierEntitlement.self,
         KeychainAccessGroupsEntitlement.self,
         GetTaskAllowEntitlement.self,
-//        AssociatedDomainsEntitlement.self,
         APSEnvironmentEntitlement.self,
+        DataProtectionEntitlement.self,
         AppGroupEntitlement.self,
-//        NetworkExtensionEntitlement.self,
+        NetworkExtensionEntitlement.self,
         MultipathEntitlement.self,
         VPNConfigurationEntitlement.self,
+        PersonalVPNEntitlement.self,
         SiriKitEntitlement.self,
         InterAppAudioEntitlement.self,
         WirelessAccessoryEntitlement.self,
@@ -31,7 +32,7 @@ extension EntitlementContainer {
         HealthKitEntitlement.self,
         AppleSignInEntitlement.self,
         NFCReaderSessionFormatsEntitlement.self,
-    ]
+    ] + capabilityOnlyTypes
 }
 
 public struct ApplicationIdentifierEntitlement: Entitlement, RawRepresentable {
@@ -146,11 +147,38 @@ public enum DataProtectionEntitlement: String, Entitlement {
     case untilFirstAuth = "NSFileProtectionCompleteUntilFirstUserAuthentication"
 }
 
+/// The Network Extension provider types an app or extension uses (a VPN's tunnel extension:
+/// `packet-tunnel-provider`; also `app-proxy-provider`, `content-filter-provider`,
+/// `dns-proxy`, `dns-settings`, `relay`, ...).
 public struct NetworkExtensionEntitlement: Entitlement, RawRepresentable {
     public static let identifier = "com.apple.developer.networking.networkextension"
 
-    public var rawValue: Bool
-    public init(rawValue: Bool) { self.rawValue = rawValue }
+    public var rawValue: [String]
+    public init(rawValue: [String]) { self.rawValue = rawValue }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode([String].self)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Personal VPN (NEVPNManager with IKEv2/IPsec): `["allow-vpn"]`.
+public struct PersonalVPNEntitlement: Entitlement, RawRepresentable {
+    public static let identifier = "com.apple.developer.networking.vpn.api"
+
+    public var rawValue: [String]
+    public init(rawValue: [String]) { self.rawValue = rawValue }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode([String].self)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 public struct MultipathEntitlement: Entitlement, RawRepresentable {

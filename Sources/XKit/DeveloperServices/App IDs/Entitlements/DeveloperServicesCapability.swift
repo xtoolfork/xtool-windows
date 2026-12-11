@@ -135,6 +135,12 @@ extension NetworkExtensionEntitlement: EntitlementWithCapability {
     }
 }
 
+extension PersonalVPNEntitlement: EntitlementWithCapability {
+    public var capability: DeveloperServicesCapability {
+        DeveloperServicesCapability(.personalVpn, isFree: false)
+    }
+}
+
 extension VPNConfigurationEntitlement: EntitlementWithCapability {
     public var capability: DeveloperServicesCapability {
         DeveloperServicesCapability(.personalVpn, isFree: false)
