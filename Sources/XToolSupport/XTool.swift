@@ -51,6 +51,8 @@ private struct XToolCommand: AsyncParsableCommand {
                 subcommands: [
                     DevicesCommand.self,
                     AppsCommand.self,
+                    LogsCommand.self,
+                    CrashesCommand.self,
                     InstallCommand.self,
                     UninstallCommand.self,
                     LaunchCommand.self,
