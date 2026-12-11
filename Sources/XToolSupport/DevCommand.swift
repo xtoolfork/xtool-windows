@@ -238,6 +238,12 @@ struct DevRunCommand: AsyncParsableCommand {
     @Option(help: "The port for --debug (default: any free port)")
     var debugPort: UInt16?
 
+    @Flag(help: ArgumentHelp(
+        "Rebuild, reinstall and relaunch on the device whenever a source file is saved",
+        discussion: "The app restarts on each change (its state isn't kept); --watch hot reloads, on the simulator."
+    ))
+    var live = false
+
     #if os(macOS)
     var triple: String? {
         if simulator {
@@ -289,8 +295,30 @@ struct DevRunCommand: AsyncParsableCommand {
         }
         #endif
 
-        let output = try await operation.run()
+        guard live else {
+            try await deploy(try await operation.run())
+            return
+        }
+        let watcher = SourceWatcher(root: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+        var round = 0
+        while true {
+            round += 1
+            let start = ContinuousClock.now
+            do {
+                try await deploy(try await operation.run(), launchAnyway: true)
+                let elapsed = (ContinuousClock.now - start).formatted(.units(allowed: [.seconds], width: .narrow))
+                d.out.print("[Live #\(round)] Running, \(elapsed) from save to launch. Watching for changes (Ctrl+C to stop)...")
+            } catch let error as CancellationError {
+                throw error
+            } catch {
+                d.out.print("[Live #\(round)] Failed: \(error). Fix it and save again.")
+            }
+            let changed = try await watcher.nextChange()
+            d.out.print("\n[Live #\(round + 1)] \(changed.lastPathComponent) changed, rebuilding...")
+        }
+    }
 
+    private func deploy(_ output: ProjectBuildResult, launchAnyway: Bool = false) async throws {
         let token = try AuthToken.saved()
 
         let client = try await connectionOptions.client()
@@ -322,7 +350,7 @@ struct DevRunCommand: AsyncParsableCommand {
             throw ExitCode.failure
         }
 
-        if launch || debug {
+        if launch || debug || launchAnyway {
             // end the install progress display before the launch output
             await installDelegate.finish()
             d.out.print()
@@ -347,6 +375,10 @@ struct DevRunCommand: AsyncParsableCommand {
 
         if (launch || debug) && simulator {
             throw ValidationError("`--launch` and `--debug` are for devices; the simulator launches by itself")
+        }
+
+        if live && (simulator || debug) {
+            throw ValidationError("`--live` is for devices, without --debug")
         }
 
         if xloadPath != nil && !watch {
