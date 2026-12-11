@@ -44,12 +44,20 @@ struct LaunchCommand: AsyncParsableCommand {
         debug: Bool = false,
         debugPort: UInt16? = nil
     ) async throws {
-        if CoreDeviceSession.isAvailable, client.connectionType == .usb {
-            // iOS 17+ launches through the CoreDevice tunnel; older devices have
-            // no tunnel and fall through to the lockdown debugserver below.
+        if CoreDeviceSession.isAvailable {
+            // iOS 17+ launches through the CoreDevice tunnel (over USB, or over Wi-Fi after
+            // `xtool pair`); older devices have no tunnel and fall through to the lockdown
+            // debugserver below.
             let session: CoreDeviceSession?
             do {
-                session = try CoreDeviceSession(udid: client.udid)
+                switch client.connectionType {
+                case .usb:
+                    session = try CoreDeviceSession(udid: client.udid)
+                case .network:
+                    session = try CoreDeviceSession(
+                        networkUDID: client.udid, pairingFile: PairCommand.pairingFile(udid: client.udid)
+                    )
+                }
             } catch {
                 if debug { throw Console.Error("Could not open the CoreDevice tunnel: \(error)") }
                 session = nil
@@ -60,7 +68,7 @@ struct LaunchCommand: AsyncParsableCommand {
             }
         }
         if debug {
-            throw Console.Error("--debug needs an iOS 17+ device over USB and \(CoreDeviceSession.Unavailable())")
+            throw Console.Error("--debug needs an iOS 17+ device and \(CoreDeviceSession.Unavailable())")
         }
 
         let installProxy = try InstallationProxyClient(device: client.device, label: "xtool-inst")

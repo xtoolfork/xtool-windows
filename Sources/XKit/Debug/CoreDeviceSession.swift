@@ -39,6 +39,60 @@ public final class CoreDeviceSession: Sendable {
         #endif
     }
 
+    /// Opens the tunnel over Wi-Fi: to the device's address that usbmuxd reports (Wi-Fi sync),
+    /// with the remote pairing in `pairingFile` (from `pairForNetwork`). A device that doesn't
+    /// trust the pairing would show a PIN; nobody can type it here, so that fails instead.
+    public init(networkUDID udid: String, pairingFile: URL) throws {
+        #if XTL_IDEVICE
+        guard FileManager.default.fileExists(atPath: pairingFile.path) else {
+            throw NetworkUnavailable.notPaired
+        }
+        guard let address = try Idevice.Device.list()
+            .first(where: { $0.udid == udid && $0.connection == .network })?.address else {
+            throw NetworkUnavailable.notOnNetwork
+        }
+        session = try Session(address: address, hostname: Self.hostname, pairingFile: pairingFile)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    public enum NetworkUnavailable: Error, CustomStringConvertible {
+        case notPaired
+        case notOnNetwork
+
+        public var description: String {
+            switch self {
+            case .notPaired:
+                "no Wi-Fi pairing with this device; connect it over USB once and run `xtool devices pair`"
+            case .notOnNetwork:
+                "the device isn't on the network (Wi-Fi sync on, same network as this computer?)"
+            }
+        }
+    }
+
+    /// Pairs this computer with the device over USB for `init(networkUDID:pairingFile:)`. The
+    /// device shows a PIN, which `pin` returns (nil cancels).
+    public static func pairForNetwork(
+        udid: String,
+        pairingFile: URL,
+        pin: @escaping @Sendable () -> String?
+    ) throws {
+        #if XTL_IDEVICE
+        try FileManager.default.createDirectory(
+            at: pairingFile.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try RemotePairing.pairOverUSB(udid: udid, hostname: hostname, file: pairingFile, pin: pin)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// The name the device lists this computer under.
+    private static var hostname: String {
+        ProcessInfo.processInfo.hostName
+    }
+
     /// Mounts the personalized developer disk image from `directory` unless one
     /// is mounted. Returns whether this call mounted it.
     @discardableResult
