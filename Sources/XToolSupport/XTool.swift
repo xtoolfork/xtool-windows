@@ -56,6 +56,7 @@ private struct XToolCommand: AsyncParsableCommand {
                     LaunchCommand.self,
                     PairCommand.self,
                     SymbolsCommand.self,
+                    ControlCommand.self,
                 ]
             )
         ]

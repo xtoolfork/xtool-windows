@@ -171,6 +171,51 @@ public final class CoreDeviceSession: Sendable {
         #endif
     }
 
+    /// The screen as PNG, or JPEG with `jpeg` (CoreDevice screen capture, from the DDI).
+    public func screenshot(jpeg: Bool) throws -> Data {
+        #if XTL_IDEVICE
+        try session.screenshot(jpeg: jpeg)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// Taps at fractions (0...1) of the screen's width and height.
+    public func tap(x: Double, y: Double) throws {
+        #if XTL_IDEVICE
+        try session.tap(x: x, y: y)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// Swipes between two points given as fractions of the screen.
+    public func swipe(from start: (x: Double, y: Double), to end: (x: Double, y: Double), steps: UInt32) throws {
+        #if XTL_IDEVICE
+        try session.swipe(from: start, to: end, steps: steps)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// Types ASCII text into the focused field.
+    public func type(_ text: String) throws {
+        #if XTL_IDEVICE
+        try session.type(text)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
+    /// Presses a hardware button by HID usage page and usage.
+    public func pressButton(usagePage: UInt32, usage: UInt32, holdMilliseconds: UInt64) throws {
+        #if XTL_IDEVICE
+        try session.pressButton(usagePage: usagePage, usage: usage, holdMilliseconds: holdMilliseconds)
+        #else
+        throw Unavailable()
+        #endif
+    }
+
     /// The device's iOS version and build from the tunnel handshake.
     public func osVersion() throws -> (version: String, build: String)? {
         #if XTL_IDEVICE
