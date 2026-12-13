@@ -5,7 +5,8 @@ $repo = Split-Path $PSScriptRoot -Parent
 Push-Location $repo
 try {
     $patches = Get-ChildItem (Join-Path $PSScriptRoot 'patches/*.patch')
-    if ($patches | Where-Object { !(Test-Path "Packages/$($_.BaseName)/.git") }) {
+    if (($patches | Where-Object { !(Test-Path "Packages/$($_.BaseName)/.git") }) -and
+        !(Test-Path 'Packages/swift-rcodesign/.git')) {
         swift package resolve
         if ($LASTEXITCODE) { throw 'swift package resolve failed' }
     }

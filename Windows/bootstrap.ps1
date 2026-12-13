@@ -107,12 +107,22 @@ $XToolWinFlags = @(
     '-Xswiftc', "-L$env:XTOOL_WIN_TOOLS/lib"
 )
 
-& (Join-Path $PSScriptRoot 'apply-patches.ps1')
 if ([bool]$env:XTOOL_RCODESIGN_URL -ne [bool]$env:XTOOL_RCODESIGN_SHA256) {
     throw 'Set both XTOOL_RCODESIGN_URL and XTOOL_RCODESIGN_SHA256'
 }
+$repo = Split-Path $PSScriptRoot -Parent
+if ($BinaryAssets -or !$env:XTOOL_RCODESIGN_URL) {
+    Push-Location $repo
+    try {
+        swift package resolve
+        if ($LASTEXITCODE) { throw 'swift package resolve failed' }
+        if (!(Test-Path 'Packages/swift-rcodesign/.git')) {
+            swift package edit swift-rcodesign
+            if ($LASTEXITCODE) { throw 'Unable to edit swift-rcodesign before preparing its Windows artifact' }
+        }
+    } finally { Pop-Location }
+}
 if ($BinaryAssets) {
-    $repo = Split-Path $PSScriptRoot -Parent
     $BinaryAssets = (Resolve-Path $BinaryAssets).Path
     Expand-Archive (Join-Path $BinaryAssets 'RCodesignBinary-windows-x64.artifactbundle.zip') (Join-Path $repo 'Packages/swift-rcodesign/out') -Force
     $idevice = Join-Path $repo '.build/windows-dependencies/swift-idevice'
@@ -122,5 +132,7 @@ if ($BinaryAssets) {
 } elseif (!$env:XTOOL_RCODESIGN_URL) {
     & (Join-Path $PSScriptRoot 'build-rcodesign.ps1')
 }
+
+& (Join-Path $PSScriptRoot 'apply-patches.ps1')
 
 
