@@ -86,6 +86,33 @@ xtool dev vscode
 - **Загрузка в TestFlight / App Store Connect:** прямой аплоад `.ipa` через официальный App Store Connect API (`xtool dev upload`) без Transporter и `altool`.
 - **Кроссплатформенные фреймворки:** нативные Windows-шимы и бэкенды сборки для **CocoaPods**, **React Native** (включая Hermes) и **Flutter** (Debug JIT и Release/Profile AOT через `XTOOL_GEN_SNAPSHOT`).
 
+## Сравнение с оригинальным `xtool` (2.x)
+
+| Возможность | Оригинальный `xtool` (2.x) | `xtool-windows` |
+|---|---|---|
+| **Нативный Windows (без WSL и `usbipd-win`)** | ❌ Только WSL | ✅ Нативный `xtool.exe` (AMDS USB и Wi-Fi) |
+| **Linux и macOS** | ✅ | ✅ (Windows-код изолирован через `#if os(Windows)`) |
+| **SwiftPM, `.xcodeproj`, `.xcworkspace` (`swift-build`)** | ✅ | ✅ + авто-починка симлинков и невалидных NTFS-путей |
+| **Проекты без app-таргета (фреймворки / библиотеки)** | ❌ | ✅ |
+| **Компиляция ресурсов (`.xcassets`, `.storyboard`, `.xib`, `.xcdatamodeld`, `.xcstrings`)** | ❌ на Linux/WSL *(только macOS)* | ✅ Вшиты `actool`, `ibtool`, `momc`, `mapc`, `xcstringstool` |
+| **App Extensions, виджеты, ExtensionKit, App Clips** | 🟡 Базово | ✅ Полная поддержка + скоупинг entitlements |
+| **Макросы SwiftData и Foundation** | ❌ | ✅ Встроены в `OpenAppleMacrosServer` |
+| **Авто-подпись и Apple ID 2FA (бесплатный и платный)** | ✅ | ✅ + расширенные capabilities (VPN, Network Extension, iCloud, Wallet и др.) |
+| **iOS 17+ CoreDevice (RSD / DDI / debugserver)** | ❌ *(отключено в апстриме)* | ✅ Включено по умолчанию (`swift-idevice`) + свой распаковщик `iOS_DDI.dmg` |
+| **Пошаговая отладка (`lldb` + VS Code F5 `lldb-dap`)** | ❌ на Linux/WSL | ✅ `xtool dev run --debug` + `xtool dev vscode` |
+| **Wi-Fi пейринг и запуск/отладка без кабеля** | ❌ | ✅ `xtool pair` (USB и напрямую по `--address`) |
+| **Выгрузка системных символов (`dyld` shared cache)** | ❌ | ✅ `xtool symbols` |
+| **Живые логи и символизированные краш-репорты** | ❌ | ✅ `xtool logs` и `xtool crashes --pull` |
+| **Список приложений и проверка подписи** | ❌ | ✅ `xtool apps --details` |
+| **Удалённые скриншоты и HID-управление (без агентов)** | ❌ | ✅ `xtool control` (`screenshot`, `tap`, `swipe`, `type`, `button`) |
+| **Запуск `XCTest` / `XCUITest` на устройстве** | ❌ | ✅ `xtool dev test` |
+| **Пересборка и перезапуск при сохранении (устройство)** | ❌ *(только симулятор на macOS)* | ✅ `xtool dev run --live` |
+| **Прямая загрузка `.ipa` в TestFlight / App Store Connect** | ❌ | ✅ `xtool dev upload` (с Unix-правами `0755` в ZIP) |
+| **CocoaPods + React Native (Hermes)** | ❌ на Windows | ✅ Нативные шимы (`Windows/cocoapods/`) + эмуляция `rsync` |
+| **Flutter (Debug JIT и Release/Profile AOT)** | ❌ | ✅ `xtool flutter-backend` (AOT через `XTOOL_GEN_SNAPSHOT`) |
+| **Диагностика и установка в 1 команду** | ❌ | ✅ `xtool doctor` + `install.ps1` (`PATH` + «Установленные приложения») |
+| **iOS Simulator + Hot Reload (`--watch`)** | ✅ *(только macOS)* | 🟡 *(только macOS; на Windows — реальный iPhone + `--live`)* |
+
 ## Основные команды CLI
 
 | Группа | Команда | Назначение |

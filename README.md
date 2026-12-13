@@ -86,6 +86,33 @@ xtool dev vscode
 - **TestFlight / App Store Connect Upload:** Direct `.ipa` upload via App Store Connect API (`xtool dev upload`) with no Transporter or `altool`.
 - **Cross-Platform Frameworks:** Native Windows shims and build backends for **CocoaPods**, **React Native** (including Hermes), and **Flutter** (Debug JIT and Release/Profile AOT via `XTOOL_GEN_SNAPSHOT`).
 
+## Comparison with Upstream `xtool` (2.x)
+
+| Capability | Upstream `xtool` (2.x) | `xtool-windows` |
+|---|---|---|
+| **Native Windows (no WSL / `usbipd-win`)** | ❌ WSL only | ✅ Native `xtool.exe` (AMDS USB & Wi-Fi) |
+| **Linux & macOS** | ✅ | ✅ (Windows changes isolated via `#if os(Windows)`) |
+| **SwiftPM, `.xcodeproj`, `.xcworkspace` (`swift-build`)** | ✅ | ✅ + auto-repair of symlinks & NTFS-invalid paths |
+| **Library / framework projects without an app target** | ❌ | ✅ |
+| **Resource compilers (`.xcassets`, `.storyboard`, `.xib`, `.xcdatamodeld`, `.xcstrings`)** | ❌ on Linux/WSL *(macOS only)* | ✅ Bundled `actool`, `ibtool`, `momc`, `mapc`, `xcstringstool` |
+| **App Extensions, Widgets, ExtensionKit, App Clips** | 🟡 Basic | ✅ Full support + nested entitlement scoping |
+| **SwiftData & Foundation macros** | ❌ | ✅ Bundled in `OpenAppleMacrosServer` |
+| **Automatic signing & Apple ID 2FA (free & paid)** | ✅ | ✅ + extended App ID capabilities (VPN, Network Extension, iCloud, Wallet, etc.) |
+| **iOS 17+ CoreDevice (RSD / DDI / debugserver)** | ❌ *(disabled in upstream)* | ✅ Enabled by default via `swift-idevice` + built-in `iOS_DDI.dmg` unpacker |
+| **Step debugging (`lldb` + VS Code F5 `lldb-dap`)** | ❌ on Linux/WSL | ✅ `xtool dev run --debug` + `xtool dev vscode` |
+| **Wi-Fi pairing & wireless launch/debug** | ❌ | ✅ `xtool pair` (USB & direct `--address`) |
+| **Device system symbols (`dyld` shared cache)** | ❌ | ✅ `xtool symbols` |
+| **Live device logs & symbolicated crash reports** | ❌ | ✅ `xtool logs` & `xtool crashes --pull` |
+| **Installed apps & signing origin inspection** | ❌ | ✅ `xtool apps --details` |
+| **Remote screen capture & HID control (no device agent)** | ❌ | ✅ `xtool control` (`screenshot`, `tap`, `swipe`, `type`, `button`) |
+| **On-device `XCTest` / `XCUITest`** | ❌ | ✅ `xtool dev test` |
+| **Rebuild & relaunch on save (device)** | ❌ *(macOS Simulator only)* | ✅ `xtool dev run --live` |
+| **Direct TestFlight / App Store Connect upload** | ❌ | ✅ `xtool dev upload` (with `0755` ZIP Unix modes) |
+| **CocoaPods + React Native (Hermes)** | ❌ on Windows | ✅ Native shims (`Windows/cocoapods/`) + emulated `rsync` |
+| **Flutter (Debug JIT & Release/Profile AOT)** | ❌ | ✅ `xtool flutter-backend` (AOT via `XTOOL_GEN_SNAPSHOT`) |
+| **Environment diagnostics & one-line installer** | ❌ | ✅ `xtool doctor` + `install.ps1` (PATH + Windows Installed Apps) |
+| **iOS Simulator + Hot Reload (`--watch`)** | ✅ *(macOS only)* | 🟡 *(macOS only; use physical device + `--live` on Windows)* |
+
 ## CLI Reference
 
 | Group | Command | Description |
