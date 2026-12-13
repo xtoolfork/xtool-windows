@@ -144,14 +144,11 @@ Run `xtool --help` or `xtool help <subcommand>` for full options.
 
 ### Flutter (iOS on Windows)
 
-`xtool dev build` automatically intercepts Flutter's macOS-only `xcode_backend.sh` build phases and runs them natively via `xtool flutter-backend`:
+`xtool dev build` automatically discovers `ios/` from the Flutter project root, intercepts macOS-only `xcode_backend.sh` build phases, and runs them natively via `xtool flutter-backend`:
 
 ```powershell
-# 1. Generate ios/Flutter/Generated.xcconfig
+# From your Flutter project root:
 flutter pub get
-
-# 2. In the ios/ folder (add an `xtool.yml` with `version: 1`)
-Set-Location ios
 xtool dev build
 ```
 
@@ -166,12 +163,11 @@ Install Ruby/CocoaPods + Node.js and configure the Windows CocoaPods shim automa
 .\Windows\install.ps1 -CocoaPods -ReactNative
 ```
 
-Then in your React Native project:
+Then from your React Native project root (`xtool dev build` auto-discovers `ios/`):
 
 ```powershell
 npm ci
-Set-Location ios
-pod install
+pod install --project-directory=ios
 xtool dev build
 ```
 

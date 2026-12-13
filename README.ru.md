@@ -144,14 +144,11 @@ xtool dev vscode
 
 ### Flutter (iOS на Windows)
 
-`xtool dev build` автоматически перехватывает macOS-фазы `xcode_backend.sh` в `ios/Runner.xcodeproj` и выполняет их нативно через встроенный `xtool flutter-backend`:
+`xtool dev build` сам находит папку `ios/` из корня Flutter-проекта, перехватывает macOS-фазы `xcode_backend.sh` и выполняет их нативно через встроенный `xtool flutter-backend`:
 
 ```powershell
-# 1. Сгенерируйте ios/Flutter/Generated.xcconfig
+# Из корня вашего Flutter-проекта:
 flutter pub get
-
-# 2. В папке ios/ (добавьте `xtool.yml` с `version: 1`)
-Set-Location ios
 xtool dev build
 ```
 
@@ -166,12 +163,11 @@ xtool dev build
 .\Windows\install.ps1 -CocoaPods -ReactNative
 ```
 
-Затем в проекте React Native:
+Затем из корня проекта React Native (`xtool dev build` сам найдёт `ios/`):
 
 ```powershell
 npm ci
-Set-Location ios
-pod install
+pod install --project-directory=ios
 xtool dev build
 ```
 
