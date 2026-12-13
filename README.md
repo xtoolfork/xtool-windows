@@ -1,5 +1,7 @@
 # xtool-windows
 
+**English** ? [???????](README.ru.md)
+
 Native Windows port and extended distribution of **[xtool-org/xtool](https://github.com/xtool-org/xtool)** (v2.x) — build, sign, debug, test, and ship iOS apps natively on Windows 10/11 **without WSL and without a Mac**.
 
 > [!IMPORTANT]
@@ -29,7 +31,7 @@ Native Windows port and extended distribution of **[xtool-org/xtool](https://git
    - An `Xcode.xip` downloaded from [Apple Developer Downloads](https://developer.apple.com/download/all/)
 
 2. **Install & Verify:**
-   Extract the `xtool-windows-x64.zip` release bundle and add its `bin` folder to your `PATH`, then run:
+   When the Windows ZIP is available on the [releases page](https://github.com/unkwnunkw0/xtool-windows/releases), verify its SHA-256, extract it, and add its `bin` folder to your `PATH`. Then run:
    ```powershell
    xtool doctor
    xtool setup
