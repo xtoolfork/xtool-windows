@@ -41,7 +41,7 @@ public struct XcodeProject: Equatable, Sendable {
     ) {
         self.project = project
         self.format = format
-        self.url = url.standardizedFileURL.resolvingSymlinksInPath()
+        self.url = url.standardizedFileURL
     }
 
     /// Reads the project from the given `.xcodeproj` path.
@@ -49,7 +49,7 @@ public struct XcodeProject: Equatable, Sendable {
         guard url.pathExtension == "xcodeproj" else {
             throw Errors.notAnXcodeproj(url.path)
         }
-        let url = url.standardizedFileURL.resolvingSymlinksInPath()
+        let url = url.standardizedFileURL
         self.url = url
         let xcprojURL = url.appending(path: "project.xcproj")
         lazy var pbxprojURL = url.appending(path: "project.pbxproj")
@@ -78,7 +78,7 @@ public struct XcodeProject: Equatable, Sendable {
     /// Returns a copy at a new bundle location.
     public func withURL(_ url: URL) -> Self {
         var copy = self
-        copy.url = url.standardizedFileURL.resolvingSymlinksInPath()
+        copy.url = url.standardizedFileURL
         return copy
     }
 

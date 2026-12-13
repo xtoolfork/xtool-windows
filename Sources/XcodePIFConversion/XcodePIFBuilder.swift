@@ -31,8 +31,7 @@ public struct XcodePIFBuilder: Sendable {
     }
 
     private mutating func load(_ url: URL) throws {
-        let url = url.canonicalized
-        guard projects[url] == nil else { return }
+        guard projects[url.canonicalized] == nil else { return }
         try add(XcodeProject(url: url))
     }
 
@@ -44,7 +43,11 @@ public struct XcodePIFBuilder: Sendable {
     private mutating func add(_ project: XcodeProject) throws {
         let key = project.url.canonicalized
         guard projects[key] == nil else { return }
-        projects[key] = try XcodeLoadedProject(xcodeProject: project, projectURL: key, baseURL: identifierBaseURL)
+        projects[key] = try XcodeLoadedProject(
+            xcodeProject: project,
+            projectURL: project.url,
+            baseURL: identifierBaseURL
+        )
     }
 
     private mutating func loadReferences() throws {

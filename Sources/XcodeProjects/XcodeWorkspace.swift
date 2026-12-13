@@ -67,13 +67,13 @@ public struct XcodeWorkspace: Hashable, Sendable {
 
     public init(children: [Element], url: URL) {
         self.children = children
-        self.url = url.standardizedFileURL.resolvingSymlinksInPath()
+        self.url = url.standardizedFileURL
     }
 
     /// Returns a copy at a new workspace location.
     public func withURL(_ url: URL) -> Self {
         var copy = self
-        copy.url = url.standardizedFileURL.resolvingSymlinksInPath()
+        copy.url = url.standardizedFileURL
         return copy
     }
 }
