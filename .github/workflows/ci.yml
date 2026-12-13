@@ -32,7 +32,49 @@ jobs:
           swift build --build-tests @XToolWinFlags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & ./.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe --testing-library swift-testing
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Write-Host 'Building Windows Release'
+          swift build -c release @XToolWinFlags
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $assets = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'xtool-inputs')
+          $inputsByHash = @{
+            'toolset-windows-x86_64.tar.gz' = 'ffe688277f804f1e72ab904b3559ac23d97a3ba7c60466dfe391bfedb2417923'
+            'OpenAppleMacrosServer-windows-x86_64.tar.gz' = '3eb3ff77000860fc4f5e77be1423a083d8de8727914aec435e007ba47c934ad1'
+          }
+          foreach ($name in $inputsByHash.Keys) {
+            $file = Join-Path $assets.FullName $name
+            curl.exe -fL --retry 3 --max-time 600 -o $file "https://github.com/xtoolfork/xtool-windows/releases/download/windows-inputs-1/$name"
+            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $inputsByHash[$name]) { throw "Invalid input $name" }
+          }
+          & ./Windows/package.ps1 -Assets $assets.FullName
+          $zip = 'Windows/out/dist/xtool-windows-x64.zip'
+          if ((Get-FileHash $zip).Hash -ne ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]) { throw 'Invalid ZIP checksum' }
+          $dest = Join-Path $env:RUNNER_TEMP 'xtool smoke'
+          Expand-Archive $zip $dest
+          $root = Join-Path $dest 'xtool-windows-x64'
+          foreach ($name in $inputsByHash.Keys) {
+            if ((Get-FileHash "$root/share/xtool/$name").Hash -ne $inputsByHash[$name]) { throw "Invalid packaged $name" }
+          }
+          Set-Location $root
+          $buildPath = $env:Path
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          & ./bin/xtool.exe --version
+          if ($LASTEXITCODE) { throw 'Cannot start extracted CLI' }
+          $env:Path = $buildPath
+          $outputLines = @(& ./bin/xtool.exe doctor)
+          $code = $LASTEXITCODE
+          $outputLines | Write-Host
+          if ($code -notin 0,1 -or !($outputLines -match '^\[ok\]\s+xtool files:') -or
+              ($code -eq 1 -and !($outputLines -match '^\[fail\]')) -or
+              ($outputLines -match '^\[fail\]' | Where-Object { $_ -notmatch '^\[fail\] (Darwin SDK|Apple device service):' })) {
+            throw "Unexpected doctor result ($code)"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xtool-windows-x64-smoke
+          path: Windows/out/dist/xtool-windows-x64.zip*
+          if-no-files-found: error
 
   linux:
     name: Linux (x64)
