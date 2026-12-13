@@ -9,14 +9,32 @@ runs:
         $version = '6.4.3'
         $installer = Join-Path $env:RUNNER_TEMP 'swift-installer.exe'
         Write-Host "Downloading Swift $version"
-        curl.exe --fail --location --silent --show-error --connect-timeout 30 --max-time 600 --output $installer "https://download.swift.org/swift-$version-release/windows10/swift-$version-RELEASE/swift-$version-RELEASE-windows10.exe"
-        if ($LASTEXITCODE) { throw "Swift download failed: $LASTEXITCODE" }
+        # curl's progress meter reports bytes, rate and estimated remaining time.
+        # Windows PowerShell can treat native stderr as an error when redirected.
+        $ErrorActionPreference = 'Continue'
+        curl.exe --fail --location --show-error --connect-timeout 30 --max-time 600 --output $installer "https://download.swift.org/swift-$version-release/windows10/swift-$version-RELEASE/swift-$version-RELEASE-windows10.exe"
+        $downloadExit = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($downloadExit) { throw "Swift download failed: $downloadExit" }
+        Write-Host "Download complete: $((Get-Item $installer).Length) bytes"
         Write-Host "Verifying Swift installer signature"
         if ((Get-AuthenticodeSignature $installer).Status -ne 'Valid') { throw 'Swift installer signature is invalid' }
         Write-Host "Installing Swift with a 15-minute timeout"
         $log = Join-Path $env:RUNNER_TEMP 'swift-install.log'
         $p = Start-Process -FilePath $installer -ArgumentList ('/install /quiet /norestart /log "{0}"' -f $log) -WindowStyle Hidden -PassThru
-        if (!$p.WaitForExit(15 * 60 * 1000)) {
+        $elapsed = [Diagnostics.Stopwatch]::StartNew()
+        $lastLogLine = $null
+        while (!$p.WaitForExit(30000) -and $elapsed.Elapsed.TotalMinutes -lt 15) {
+          Write-Host ("Swift installer still running ({0:mm\:ss} elapsed)" -f $elapsed.Elapsed)
+          if (Test-Path $log) {
+            $line = Get-Content $log -Tail 1 -ErrorAction SilentlyContinue
+            if ($line -and $line -ne $lastLogLine) {
+              Write-Host $line
+              $lastLogLine = $line
+            }
+          }
+        }
+        if (!$p.HasExited) {
           if (Test-Path $log) { Get-Content $log -Tail 60 }
           throw 'Swift installer did not finish within 15 minutes'
         }
