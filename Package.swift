@@ -8,7 +8,7 @@ let platformDependencies: [Package.Dependency] = [
     .package(url: "https://github.com/xtoolfork/xtool-core.git", revision: "6079f46e14460045d458994dc572600ca3f8b884"),
     .package(url: "https://github.com/xtoolfork/SwiftyMobileDevice.git", revision: "cd5f6bd674411398b1cd7d1a6f3a623488dbbced"),
     .package(url: "https://github.com/xtoolfork/swift-rcodesign.git", revision: "fd93590203b97e46156f0ece37392abbd633ab71"),
-    .package(url: "https://github.com/xtoolfork/swift-build.git", revision: "d43096cf07cb491ef2240bf4c69ae9e2bbb757a3"),
+    .package(url: "https://github.com/xtoolfork/swift-build.git", revision: "bf2187c6b7bdadf7fcf14388c12418391669c13c"),
     .package(url: "https://github.com/xtoolfork/swift-crypto.git", revision: "5f21f54a3707926ae6c5476c31570228779429d5"),
     .package(url: "https://github.com/xtoolfork/xcode-project-format.git", revision: "13a667582dc1dc1ffcd7a24427709e21bec4f8b9"),
     .package(url: "https://github.com/xtoolfork/async-http-client.git", revision: "e82295414ee5740bbc956895a43f63d4f73c240e"),
