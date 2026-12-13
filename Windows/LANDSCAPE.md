@@ -1,6 +1,10 @@
-# Who has what: iOS development without a Mac
+# Обзор решений для iOS без Mac / iOS development without a Mac
 
-Collected 2026-12-10, to decide what to build into xtool and what to reuse. Open source unless noted.
+**Русская сводка.** Это исследовательская заметка, а не таблица готовых возможностей xtool. Сведения и ссылки собраны 2026-12-10 и могут устареть; текущий статус реализации и проверенные ограничения смотрите в [PORTING.md](PORTING.md). Для использования сторонних проектов проверяйте их лицензии и актуальное состояние.
+
+**English summary.** This is a research snapshot, not a feature matrix for xtool. Sources were collected on 2026-12-10 and may become outdated; see [PORTING.md](PORTING.md) for the current implementation status and verified limitations. Check third-party licenses and current project status before adopting them.
+
+Open-source projects unless noted.
 
 ## XCTest on a device
 

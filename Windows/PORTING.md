@@ -1,15 +1,20 @@
-# xtool on Windows (native, no WSL) — porting log
+# xtool на Windows: состояние порта и журнал
 
-Goal: xtool 2.x running natively on Windows with **every feature it has on Linux**, nothing disabled.
-Rule: changes only *add* `#if os(Windows)` / `#elseif os(Windows)` branches; macOS/Linux code is untouched,
-so every change can go upstream.
+Здесь приведены актуальная сводка, инструкции сборки и подробный журнал реализации. Заметки ниже датированы временем проверок; исторические утверждения о локальных ветках, тестах и артефактах не означают, что эти проверки повторялись сегодня.
 
-Branch: `windows-2.x` in `%USERPROFILE%\projects\xtool`, based on `origin/pre/2.x` (xtool 2.0, PR #449),
-at `4f542c6 Merge branch 'main' into pre/2.x`.
+## Актуально на 2026-12-12
 
-## Windows build and release
+- Для разработки используйте `Windows/bootstrap.ps1`, `Windows/build.ps1` и `Windows/package.ps1` в PowerShell. Старые `.sh`-скрипты в `Windows/` не являются штатной точкой входа на Windows.
+- Bootstrap требует Swift 6.4+, MSVC x64 и Windows SDK, Git for Windows, включённые Developer Mode и длинные пути. `-ConfigureWindows` меняет системные настройки и требует повышенных прав.
+- Bootstrap закрепляет ревизию vcpkg, устанавливает Windows-порты и применяет 15 патчей к SwiftPM-пакетам. Папка `Packages/` генерируется локально и отсутствует в чистом клоне.
+- `Windows/build.ps1` собирает тестовый runner и запускает Swift Testing. Локально проходили 172 теста в 30 наборах; актуальный статус CI смотрите во вкладке [Actions](https://github.com/unkwnunkw0/xtool-windows/actions).
+- `.github/workflows/windows.yml` выполняет сборку и тесты. Теговый Windows-релиз в `.github/workflows/release.yml` требует заранее подготовленных архивов и переменных `XTOOL_WINDOWS_*`; это не подтверждает, что ZIP уже собран с нуля или опубликован.
+- `Windows/package.ps1` упаковывает Release-бинарники, их DLL-зависимости, CocoaPods shim и входные SDK-архивы; выполняет smoke-check `xtool --version` и `xtool doctor`, затем пишет ZIP и SHA-256.
+- `Package.swift` пока использует схему с патчами. Перед переключением на форки нужно подтвердить публикацию веток и сверить URL и ревизии.
 
-In PowerShell, with Swift 6.4+, Git, MSVC x64 Build Tools, the Windows SDK, and Rust installed:
+## Сборка и упаковка
+
+В PowerShell, при установленных Swift 6.4+, Git for Windows, MSVC x64 Build Tools, Windows SDK и Rust/Cargo:
 
 ```powershell
 . ./Windows/bootstrap.ps1
@@ -17,37 +22,41 @@ swift build -c release @XToolWinFlags
 ./Windows/package.ps1
 ```
 
-Bootstrap checks Developer Mode and long paths (`-ConfigureWindows` enables both
-from an elevated PowerShell), imports vcvars64, and configures vcpkg, pkg-config,
-Swift runtime DLLs and patched SwiftPM checkouts. To run the tests, use
-`./Windows/build.ps1`. If PowerShell execution policy blocks local scripts, run
-the command in a PowerShell process with `-ExecutionPolicy Bypass`.
+Bootstrap проверяет Developer Mode и длинные пути (`-ConfigureWindows` включает оба параметра из PowerShell с повышенными правами), загружает окружение vcvars64, настраивает vcpkg, pkg-config, Swift runtime DLL и patched SwiftPM checkouts. Для сборки и тестов используйте `./Windows/build.ps1`. Если политика выполнения PowerShell блокирует локальные скрипты, запустите PowerShell с `-ExecutionPolicy Bypass`.
 
-Packaging takes `toolset-windows-x86_64.tar.gz` and
-`OpenAppleMacrosServer-windows-x86_64.tar.gz` from `Windows/out/`.
-For tagged releases, put those archives in an input release in the same repository.
-Set `XTOOL_WINDOWS_INPUT_TAG`, `XTOOL_WINDOWS_TOOLSET_SHA256` and
-`XTOOL_WINDOWS_OAM_SHA256` in GitHub Actions repository variables. The same release must also contain
-`RCodesignBinary-windows-x64.artifactbundle.zip`,
-`CIdeviceBinary-windows-x64.artifactbundle.zip` and `swift-idevice-source.zip`.
-Set their SHA-256 values in `XTOOL_WINDOWS_RCODESIGN_SHA256`,
-`XTOOL_WINDOWS_IDEVICE_SHA256` and `XTOOL_WINDOWS_IDEVICE_SOURCE_SHA256`.
-The workflow verifies each download before bootstrap assembles the local
-SwiftPM artifact bundles. This also works with a private release. Provide the
-resource compilers in the toolset archive if the release should support building
-asset catalogs, storyboards and Core Data models out of the box. A local package
-can also inject the resource compiler with `-ResourceTools <path-to-actool.exe>`.
+Локальная упаковка требует `toolset-windows-x86_64.tar.gz` и `OpenAppleMacrosServer-windows-x86_64.tar.gz` в `Windows/out/`. Для release workflow поместите эти файлы во входной GitHub Release этого репозитория и задайте Actions repository variables:
 
-`Windows/build-rust-artifacts.ps1` stages the two Windows Rust binary archives
-and checksums. Configure published artifact URLs with
-`XTOOL_RCODESIGN_URL` / `XTOOL_RCODESIGN_SHA256` and, in the swift-idevice
-checkout, `XTOOL_IDEVICE_URL` / `XTOOL_IDEVICE_SHA256`. Continue to set
-`XTL_IDEVICE=1` with a sibling swift-idevice checkout, or use
-`XTL_IDEVICE_PATH` for an alternate checkout.
+- `XTOOL_WINDOWS_INPUT_TAG`
+- `XTOOL_WINDOWS_TOOLSET_SHA256`
+- `XTOOL_WINDOWS_OAM_SHA256`
+- `XTOOL_WINDOWS_RCODESIGN_SHA256`
+- `XTOOL_WINDOWS_IDEVICE_SHA256`
+- `XTOOL_WINDOWS_IDEVICE_SOURCE_SHA256`
 
+Во входном релизе также должны быть файлы:
+
+```text
+toolset-windows-x86_64.tar.gz
+OpenAppleMacrosServer-windows-x86_64.tar.gz
+RCodesignBinary-windows-x64.artifactbundle.zip
+CIdeviceBinary-windows-x64.artifactbundle.zip
+swift-idevice-source.zip
+```
+
+Workflow сверяет SHA-256 до распаковки artifact bundles. Закрытый входной релиз поддерживается, если у workflow есть к нему доступ. Для сборки asset catalogs, storyboards и Core Data модели включите resource compilers в toolset archive. Локально компилятор можно передать параметром `-ResourceTools <путь-к-actool.exe>`.
+
+`Windows/build-rust-artifacts.ps1` создаёт два Windows-архива Rust-библиотек и файлы контрольных сумм. Для скачивания опубликованных артефактов задайте `XTOOL_RCODESIGN_URL` и `XTOOL_RCODESIGN_SHA256`; в checkout swift-idevice также задайте `XTOOL_IDEVICE_URL` и `XTOOL_IDEVICE_SHA256`. Для включения swift-idevice из соседнего checkout задайте `XTL_IDEVICE=1`; для другого пути используйте `XTL_IDEVICE_PATH`.
+
+## English: current setup
+
+Use `Windows/bootstrap.ps1`, `Windows/build.ps1`, and `Windows/package.ps1` from PowerShell. Bootstrap requires Swift 6.4+, Git for Windows, MSVC x64 Build Tools, the Windows SDK, Developer Mode, and long paths. `-ConfigureWindows` changes system settings and requires an elevated PowerShell. Bootstrap pins vcpkg, installs the Windows ports, and applies 15 SwiftPM patches; `Packages/` is generated locally and is not in a clean clone.
+
+`Windows/build.ps1` builds the test runner and runs Swift Testing. Locally, 172 tests in 30 suites passed; see [Actions](https://github.com/unkwnunkw0/xtool-windows/actions) for the latest CI status. `Windows/package.ps1` collects the Release binaries and DLL dependencies, CocoaPods shim, and SDK archives, runs `xtool --version` and `xtool doctor`, then writes the ZIP and SHA-256 file. This does not imply a clean-machine release has already been published.
+
+For local packaging, put `toolset-windows-x86_64.tar.gz` and `OpenAppleMacrosServer-windows-x86_64.tar.gz` in `Windows/out/`. The tag workflow also needs `RCodesignBinary-windows-x64.artifactbundle.zip`, `CIdeviceBinary-windows-x64.artifactbundle.zip`, and `swift-idevice-source.zip` in the input GitHub Release. Configure `XTOOL_WINDOWS_INPUT_TAG` and the six SHA-256 variables listed above in repository Actions variables. The workflow verifies each hash before extracting the artifact bundles. Include resource compilers in the toolset for asset catalogs, storyboards, and Core Data models.
 ## Done
 
-### xtool itself (committed to nothing yet; working tree of `windows-2.x`)
+### xtool itself
 | File | Change |
 |---|---|
 | `Package.swift` | Subprocess for `.windows` too; AsyncHTTPClient, OpenAPIAsyncHTTPClient, WebSocketKit for `.windows` (the Linux HTTP stack, not URLSession, for parity: Apple G2/G3 roots, `XTL_HTTP_PROXY`, `XTL_DISABLE_TLS_VALIDATION`, timeouts, WebSocket) |
@@ -553,8 +562,8 @@ the device yet.
 
 ## Unit tests (2026-12-10)
 
-`swift build --build-tests $XTOOL_WIN_FLAGS` (debug; release isn't built for testing) and
-`swift test --skip-build $XTOOL_WIN_FLAGS`: 152 tests in 24 suites pass; `validateXcode` cancels
+At the time of this log, `swift build --build-tests $XTOOL_WIN_FLAGS` (debug; release isn't built for testing) and
+`swift test --skip-build $XTOOL_WIN_FLAGS` ran 152 tests in 24 suites; `validateXcode` cancels
 without `XTL_TEST_XCODE_APP`, as on Linux. Bugs the tests found on Windows, fixed in the sources:
 
 - The UCRT's invalid-parameter handler terminates the process on `_write(-1)` / `_get_osfhandle(-1)`.
