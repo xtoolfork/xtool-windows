@@ -320,6 +320,9 @@ let package = Package(
 // Windows using the prebuilt artifactbundle (set `XTL_IDEVICE=0` to disable, or
 // `XTL_IDEVICE_PATH` for a local checkout). Opt-in on macOS/Linux via `XTL_IDEVICE=1`.
 #if os(Windows)
+for target in package.targets where target.name == "XKit" {
+    target.linkerSettings = (target.linkerSettings ?? []) + [.linkedLibrary("crypt32")]
+}
 let enableIdevice = Context.environment["XTL_IDEVICE"] != "0"
 #else
 let enableIdevice = Context.environment["XTL_IDEVICE"] == "1" || Context.environment["XTL_IDEVICE_PATH"] != nil

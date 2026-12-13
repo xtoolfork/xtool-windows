@@ -10,6 +10,32 @@ import Foundation
 import ConcurrencyExtras
 import Dependencies
 import XUtils
+#if os(Windows)
+import WinSDK
+
+private enum UserProtection {
+    static let header = Data("XTool:DPAPI:1\0".utf8)
+
+    static func transform(_ data: Data, encrypt: Bool) throws -> Data {
+        guard let size = DWORD(exactly: data.count) else { throw CocoaError(.fileReadTooLarge) }
+        var bytes = Array(data)
+        if bytes.isEmpty { bytes.append(0) }
+        return try bytes.withUnsafeMutableBufferPointer { buffer in
+            var input = DATA_BLOB(cbData: size, pbData: buffer.baseAddress)
+            var output = DATA_BLOB()
+            let flags = DWORD(CRYPTPROTECT_UI_FORBIDDEN)
+            let ok = encrypt
+                ? CryptProtectData(&input, nil, nil, nil, nil, flags, &output)
+                : CryptUnprotectData(&input, nil, nil, nil, nil, flags, &output)
+            guard ok, let pointer = output.pbData else {
+                throw NSError(domain: "XTool.DPAPI", code: Int(GetLastError()))
+            }
+            defer { _ = LocalFree(pointer) }
+            return Data(bytes: pointer, count: Int(output.cbData))
+        }
+    }
+}
+#endif
 
 public enum KeyValueStorageError: Error {
     case stringConversionFailure
@@ -95,7 +121,20 @@ public struct DirectoryStorage: KeyValueStorage {
     }
 
     public func data(forKey key: String) throws -> Data? {
+        #if os(Windows)
+        let file = url(for: key)
+        let data: Data
+        do { data = try Data(contentsOf: file) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+        if data.starts(with: UserProtection.header) {
+            return try UserProtection.transform(data.dropFirst(UserProtection.header.count), encrypt: false)
+        }
+        // Migrate on first use, replacing the legacy file only after encryption succeeds.
+        try setData(data, forKey: key)
+        return data
+        #else
         try? Data(contentsOf: url(for: key))
+        #endif
     }
 
     public func setData(_ data: Data?, forKey key: String) throws {
@@ -104,7 +143,12 @@ public struct DirectoryStorage: KeyValueStorage {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
         if let data = data {
+            #if os(Windows)
+            let protected = try UserProtection.transform(data, encrypt: true)
+            try (UserProtection.header + protected).write(to: url, options: .atomic)
+            #else
             try data.write(to: url)
+            #endif
         } else if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
