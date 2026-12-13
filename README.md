@@ -17,10 +17,20 @@
 - Загрузка подписанной сборки в App Store Connect (`xtool dev upload`) при наличии платной команды и API-ключа.
 - Поддержка CocoaPods, React Native и Flutter; для ряда сценариев требуются дополнительные инструменты и настройки.
 
-## Установка готового ZIP
+## Быстрая установка (одной командой)
+
+Откройте PowerShell и выполните:
+
+```powershell
+irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/windows-2.x/Windows/install.ps1 | iex
+```
+
+Скрипт сам проверит и доустановит зависимости через `winget` (Swift 6.4+, VS C++ Build Tools, Git for Windows, Apple Devices), включит Developer Mode и Long Paths, скачает свежий `xtool-windows-x64.zip` с проверкой SHA-256, пропишет `xtool` (и алиас `xtoolw`) в `PATH`, зарегистрирует **xtool for Windows** в «Установленных приложениях» Windows (с чистым удалением через `uninstall.ps1`) и запустит `xtool doctor`. После этого скачайте `Xcode.xip` из [Apple Developer Downloads](https://developer.apple.com/download/all/) и выполните `xtool setup`.
+
+### Ручная установка из ZIP
 
 1. Установите Swift for Windows 6.4+, Visual Studio C++ Build Tools с Windows SDK, Git for Windows и Apple Devices из Microsoft Store либо iTunes. Включите Developer Mode и поддержку длинных путей.
-2. Скачайте `xtool-windows-x64.zip` и файл `xtool-windows-x64.zip.sha256` со [страницы релизов](https://github.com/unkwnunkw0/xtool-windows/releases), если там опубликован Windows-архив.
+2. Скачайте `xtool-windows-x64.zip` и `xtool-windows-x64.zip.sha256` со [страницы релизов](https://github.com/unkwnunkw0/xtool-windows/releases).
 3. Проверьте SHA-256, распакуйте ZIP и добавьте папку `bin` в `PATH`.
 4. Скачайте `Xcode.xip` из [Apple Developer Downloads](https://developer.apple.com/download/all/), затем выполните:
 
@@ -83,10 +93,20 @@ Native Windows port and distribution of **[xtool-org/xtool](https://github.com/x
 - Upload signed builds to App Store Connect (`xtool dev upload`) with a paid team and API key.
 - CocoaPods, React Native, and Flutter support; some workflows require additional tools and configuration.
 
-## Install the release ZIP
+## Quick install (one command)
+
+Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/windows-2.x/Windows/install.ps1 | iex
+```
+
+The installer checks and installs missing prerequisites via `winget` (Swift 6.4+, VS C++ Build Tools, Git for Windows, Apple Devices), enables Developer Mode and Long Paths, downloads and SHA-256-verifies the latest `xtool-windows-x64.zip`, adds `xtool` (and `xtoolw`) to your `PATH`, registers **xtool for Windows** in Windows Installed Apps (with `uninstall.ps1`), and runs `xtool doctor`. Then download `Xcode.xip` from [Apple Developer Downloads](https://developer.apple.com/download/all/) and run `xtool setup`.
+
+### Manual ZIP install
 
 1. Install Swift for Windows 6.4+, Visual Studio C++ Build Tools with the Windows SDK, Git for Windows, and Apple Devices from the Microsoft Store or iTunes. Enable Developer Mode and long paths.
-2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from the [releases page](https://github.com/unkwnunkw0/xtool-windows/releases), if a Windows archive has been published.
+2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from the [releases page](https://github.com/unkwnunkw0/xtool-windows/releases).
 3. Verify the SHA-256, extract the ZIP, and add its `bin` directory to `PATH`.
 4. Download `Xcode.xip` from [Apple Developer Downloads](https://developer.apple.com/download/all/) and run:
 
