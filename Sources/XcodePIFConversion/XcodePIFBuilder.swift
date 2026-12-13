@@ -37,7 +37,8 @@ public struct XcodePIFBuilder: Sendable {
 
     private var identifierBaseURL: URL {
         let parent = workspaceURL.deletingLastPathComponent()
-        return parent.pathExtension == "xcodeproj" ? parent.deletingLastPathComponent() : parent
+        let base = parent.pathExtension == "xcodeproj" ? parent.deletingLastPathComponent() : parent
+        return base.canonicalized
     }
 
     private mutating func add(_ project: XcodeProject) throws {
@@ -45,7 +46,7 @@ public struct XcodePIFBuilder: Sendable {
         guard projects[key] == nil else { return }
         projects[key] = try XcodeLoadedProject(
             xcodeProject: project,
-            projectURL: project.url,
+            projectURL: key,
             baseURL: identifierBaseURL
         )
     }
