@@ -262,9 +262,23 @@ struct FlutterBackend {
         }
         d.out.print("Building Flutter assets and Dart kernel...")
         // Flutter's tool refuses build settings it sets itself (e.g. FLUTTER_BUILD_NAME) in its environment.
-        let toolEnvironment = ProcessInfo.processInfo.environment.filter { key, _ in
+        var toolEnvironment = ProcessInfo.processInfo.environment.filter { key, _ in
             !key.uppercased().hasPrefix("FLUTTER_") || key.uppercased() == "FLUTTER_ROOT"
         }
+        #if os(Windows)
+        // swift-build's script phase PATH omits System32; flutter_tools needs `where.exe` from it.
+        let systemRoot = toolEnvironment.first { $0.key.uppercased() == "SYSTEMROOT" }?.value ?? #"C:\Windows"#
+        let pathKey = toolEnvironment.keys.first { $0.uppercased() == "PATH" } ?? "Path"
+        let currentPath = toolEnvironment[pathKey] ?? ""
+        let requiredDirs = ["\(systemRoot)\\System32", systemRoot]
+        let missingDirs = requiredDirs.filter { dir in
+            !currentPath.split(separator: ";").contains { $0.caseInsensitiveCompare(dir) == .orderedSame }
+        }
+        if !missingDirs.isEmpty {
+            let suffix = missingDirs.joined(separator: ";")
+            toolEnvironment[pathKey] = currentPath.isEmpty ? suffix : "\(currentPath);\(suffix)"
+        }
+        #endif
         try await runTool(
             try flutterCommand(arguments), in: applicationPath, name: "flutter build bundle",
             environment: .custom(Dictionary(toolEnvironment.compactMap { key, value in

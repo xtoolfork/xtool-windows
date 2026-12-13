@@ -140,6 +140,21 @@ extension XToolProject.Base {
             return .swiftPM(.init(base: self, manifest: manifest))
         }
 
+        // Cross-platform apps (Flutter, React Native, Expo) keep their Xcode project in `ios/`.
+        let iosDir = rootDirectory.appendingPathComponent("ios", isDirectory: true)
+        if iosDir.dirExists, let iosContents = try? FileManager.default.contentsOfDirectory(
+            at: iosDir, includingPropertiesForKeys: nil
+        ) {
+            let iosWorkspaces = iosContents.filter { $0.pathExtension == "xcworkspace" }
+            if iosWorkspaces.count == 1 {
+                return .xcode(.init(base: self, container: iosWorkspaces[0]))
+            }
+            let iosProjects = iosContents.filter { $0.pathExtension == "xcodeproj" }
+            if iosProjects.count == 1 {
+                return .xcode(.init(base: self, container: iosProjects[0]))
+            }
+        }
+
         throw Console.Error("Could not find Package.swift, an Xcode workspace, or an Xcode project in this directory.")
     }
 }
