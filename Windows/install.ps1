@@ -131,9 +131,10 @@ function Resolve-ReleaseAsset([string]$Repo, [string]$Tag) {
         @(Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=20" -Headers $headers)
     }
     foreach ($rel in $releases) {
-        $zipAsset = $rel.assets | Where-Object { $_.name -eq 'xtool-windows-x64.zip' } | Select-Object -First 1
+        $zipAsset = $rel.assets | Where-Object { $_.name -match '^xtool-windows-(?:.*-)?x64\.zip$' } | Select-Object -First 1
         if ($zipAsset) {
-            $shaAsset = $rel.assets | Where-Object { $_.name -eq 'xtool-windows-x64.zip.sha256' } | Select-Object -First 1
+            $shaName = "$($zipAsset.name).sha256"
+            $shaAsset = $rel.assets | Where-Object { $_.name -eq $shaName } | Select-Object -First 1
             return [pscustomobject]@{
                 Tag    = $rel.tag_name
                 ZipUrl = $zipAsset.browser_download_url
@@ -141,7 +142,7 @@ function Resolve-ReleaseAsset([string]$Repo, [string]$Tag) {
             }
         }
     }
-    throw "No release containing xtool-windows-x64.zip found in $Repo."
+    throw "No release containing xtool-windows-*-x64.zip found in $Repo."
 }
 
 function Add-ToUserPath([string]$Directory) {
