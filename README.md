@@ -41,14 +41,13 @@ Windows protects XKit's directory storage with user-scoped DPAPI. Existing entri
 
 Optional flags when invoking `Windows/install.ps1` directly: `-CocoaPods`, `-ReactNative`, `-SkipPrereqs`, `-Yes`, `-Bundle <path-to-zip>`.
 
-### Manual ZIP Install
+### GUI Installer (`.exe`) & Manual ZIP
 
-1. Install **Swift 6.4+**, **Visual Studio C++ Build Tools** (with Windows SDK), **Git for Windows**, and **Apple Devices** (Microsoft Store) or iTunes. Enable Developer Mode and Long Paths.
-2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from [Releases](https://github.com/xtoolfork/xtool-windows/releases).
-3. Verify the checksum, extract the archive, and add its `bin` folder to `PATH`:
+- **GUI Installer:** download `xtool-windows-v*-x64-setup.exe` from [Releases](https://github.com/xtoolfork/xtool-windows/releases) and run it (installs to `%LOCALAPPDATA%\xtool`, adds `xtool` / `xtoolw` to `PATH`, and registers in Installed Apps).
+- **Manual ZIP:** download `xtool-windows-v*-x64.zip` and its `.sha256` from [Releases](https://github.com/xtoolfork/xtool-windows/releases), verify the checksum, extract, and add `bin` to `PATH`:
 
 ```powershell
-Get-FileHash .\xtool-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\xtool-windows-v*-x64.zip -Algorithm SHA256
 xtool doctor
 ```
 

@@ -41,14 +41,13 @@ irm https://raw.githubusercontent.com/xtoolfork/xtool-windows/main/Windows/insta
 
 При прямом запуске `Windows/install.ps1` доступны флаги: `-CocoaPods`, `-ReactNative`, `-SkipPrereqs`, `-Yes`, `-Bundle <путь-к-zip>`.
 
-### Ручная установка из ZIP
+### Графический установщик (`.exe`) и ручной ZIP
 
-1. Установите **Swift 6.4+**, **Visual Studio C++ Build Tools** (с Windows SDK), **Git for Windows** и **Apple Devices** (Microsoft Store) либо iTunes. Включите Developer Mode и длинные пути.
-2. Скачайте `xtool-windows-x64.zip` и `xtool-windows-x64.zip.sha256` со страницы [Releases](https://github.com/xtoolfork/xtool-windows/releases).
-3. Проверьте хеш, распакуйте архив и добавьте папку `bin` в `PATH`:
+- **Установщик `.exe`:** скачайте `xtool-windows-v*-x64-setup.exe` со страницы [Releases](https://github.com/xtoolfork/xtool-windows/releases) и запустите мастер установки (ставит в `%LOCALAPPDATA%\xtool`, прописывает `xtool` / `xtoolw` в `PATH` и регистрирует в «Установленных приложениях»).
+- **Ручной ZIP:** скачайте `xtool-windows-v*-x64.zip` и `.sha256` со страницы [Releases](https://github.com/xtoolfork/xtool-windows/releases), проверьте хеш, распакуйте и добавьте папку `bin` в `PATH`:
 
 ```powershell
-Get-FileHash .\xtool-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\xtool-windows-v*-x64.zip -Algorithm SHA256
 xtool doctor
 ```
 
