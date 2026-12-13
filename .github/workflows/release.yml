@@ -125,6 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/windows-toolchain
+        timeout-minutes: 30
       - name: Fetch pinned SDK inputs
         shell: powershell
         env:

@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/windows-toolchain
+        timeout-minutes: 30
       - name: Bootstrap, build and test
         shell: powershell
         run: |
