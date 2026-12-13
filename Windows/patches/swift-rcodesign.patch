@@ -1,18 +1,24 @@
 diff --git a/Package.swift b/Package.swift
-index 6b60318..9e81b4a 100644
+index 6b60318..ba92a61 100644
 --- a/Package.swift
 +++ b/Package.swift
-@@ -2,6 +2,21 @@
+@@ -2,6 +2,27 @@
  
  import PackageDescription
  
 +#if os(Windows)
 +// Built locally: `cargo build --release --target x86_64-pc-windows-msvc`, merged
 +// with the windows-targets import libraries into one archive.
-+let rcodesignBinary: Target = .binaryTarget(
-+    name: "RCodesignBinary",
-+    path: "out/RCodesignBinary.artifactbundle"
-+)
++let rcodesignBinary: Target = {
++    let env = Context.environment
++    if let url = env["XTOOL_RCODESIGN_URL"], let checksum = env["XTOOL_RCODESIGN_SHA256"] {
++        return .binaryTarget(name: "RCodesignBinary", url: url, checksum: checksum)
++    }
++    return .binaryTarget(
++        name: "RCodesignBinary",
++        path: "out/RCodesignBinary.artifactbundle"
++    )
++}()
 +#else
 +let rcodesignBinary: Target = .binaryTarget(
 +    name: "RCodesignBinary",
@@ -24,7 +30,7 @@ index 6b60318..9e81b4a 100644
  let package = Package(
      name: "swift-rcodesign",
      platforms: [.macOS(.v11), .iOS(.v15)],
-@@ -20,14 +35,19 @@ let package = Package(
+@@ -20,14 +41,19 @@ let package = Package(
                  .linkedLibrary("pthread", .when(platforms: [.linux])),
                  .linkedLibrary("m", .when(platforms: [.linux])),
                  .linkedLibrary("rt", .when(platforms: [.linux])),
