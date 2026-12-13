@@ -1,6 +1,7 @@
 MIT License
 
 Copyright (c) 2024 Kabir Oberai
+Copyright (c) 2026 unkwnunkw0
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

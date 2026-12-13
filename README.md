@@ -1,73 +1,84 @@
-# xtool
+# xtool-windows
 
-Cross-platform Xcode replacement. Build and deploy iOS apps with SwiftPM on Linux, Windows, and macOS.
+Native Windows port and extended distribution of **[xtool-org/xtool](https://github.com/xtool-org/xtool)** (v2.x) — build, sign, debug, test, and ship iOS apps natively on Windows 10/11 **without WSL and without a Mac**.
 
 > [!IMPORTANT]
->
-> You're currently looking at a **beta** v2.x branch. The work here is experimental and pre-release. There are no stability guarantees until a non-prerelease 2.0.0 is tagged.
+> Based on the experimental `v2.x` architecture of upstream `xtool`. Requires a physical iOS device for running and debugging (iOS Simulator requires macOS).
 
-## Overview
+## Highlights
 
-xtool is a cross-platform (Linux/WSL/macOS) tool that replicates Xcode functionality with open standards.
+- **Native Windows Build Pipeline:** Compiles SwiftPM packages (`Package.swift`), Xcode projects (`.xcodeproj`), and workspaces (`.xcworkspace`) into `arm64` iOS apps using Apple's `swift-build` and a patched `ld64.lld` Darwin linker.
+- **Resources, Extensions & Macros:** Compiles `.xcassets`, `.storyboard`/`.xib`, `.xcdatamodeld` (Core Data), and `.xcstrings` (String Catalogs); supports App Extensions, Widgets, ExtensionKit, App Clips, and SwiftData/Foundation macros.
+- **Automatic Signing & Provisioning:** Sign in with a free or paid Apple ID (`xtool auth`) — automatically provisions certificates, App IDs, capabilities, App Groups, and profiles, and signs bundles via `rcodesign`.
+- **iOS 17+ Debugging & Device Tooling (CoreDevice):**
+  - Launch and step-debug over USB or Wi-Fi (`xtool pair`, `xtool dev run --debug`, `xtool dev vscode` for one-key `F5` debugging in VS Code with `lldb-dap`).
+  - Pull device `dyld` shared-cache symbols (`xtool symbols`) for fast `lldb` startup and full system stack traces.
+  - Stream live device logs (`xtool logs`) and pull symbolicated crash reports (`xtool crashes --pull`).
+  - Drive the screen over CoreDevice DDI/HID with no on-device agent (`xtool control screenshot | tap | swipe | type | button`).
+  - Run `XCTest` / `XCUITest` suites on a connected iPhone (`xtool dev test`) and rebuild/relaunch on save (`xtool dev run --live`).
+- **TestFlight Upload:** Upload signed release `.ipa` builds directly to App Store Connect via API (`xtool dev upload`) without Transporter or `altool`.
+- **Cross-Platform Frameworks:** Native Windows shims and build backends for **CocoaPods**, **React Native** (including Hermes), and **Flutter** (Debug JIT and Release/Profile AOT via `XTOOL_GEN_SNAPSHOT`).
 
-✅ Build a SwiftPM package into an iOS app
+## Quick Start (Windows)
 
-✅ Sign and install iOS apps
+1. **Prerequisites:**
+   - Windows 10/11 (x64) with **Developer Mode** and **Long Paths** enabled
+   - [Swift for Windows (6.4+)](https://www.swift.org/install/windows/) and **Visual Studio C++ Build Tools**
+   - [Git for Windows](https://gitforwindows.org/) (provides `sh.exe` for build script phases)
+   - **Apple Devices** (from Microsoft Store) or iTunes (provides Apple Mobile Device Service / `usbmuxd`)
+   - An `Xcode.xip` downloaded from [Apple Developer Downloads](https://developer.apple.com/download/all/)
 
-✅ Interact with Apple Developer Services programmatically
+2. **Install & Verify:**
+   Extract the `xtool-windows-x64.zip` release bundle and add its `bin` folder to your `PATH`, then run:
+   ```powershell
+   xtool doctor
+   xtool setup
+   ```
+   `xtool doctor` checks every required component and prints the exact command to fix anything missing. `xtool setup` authenticates your Apple ID and builds/installs the Darwin SDK from `Xcode.xip`.
 
-## Getting Started
+3. **Create, Build, Run & Debug:**
+   ```powershell
+   xtool new HelloApp
+   cd HelloApp
+   xtool dev run --launch
+   ```
+   For interactive `F5` debugging in VS Code:
+   ```powershell
+   xtool dev build
+   xtool dev vscode
+   ```
 
-1. Follow the guide to install `xtool`
-    - [Installation (Linux/Windows)](https://xtool.sh/documentation/xtooldocs/installation-linux)
-    - [Installation (macOS)](https://xtool.sh/documentation/xtooldocs/installation-macos)
-2. Create and run your first xtool-powered app by following the [tutorial](https://xtool.sh/tutorials/xtooldocs/first-app)!
+## CLI Overview
 
-## Examples
-
-### Screenshot
-
-![A screenshot of xtool being invoked from VSCode](Documentation/xtool.docc/Resources/Cover.png)
-
-### Command line interface
-
-```bash
-$ xtool --help
-OVERVIEW: Cross-platform Xcode replacement
-
-USAGE: xtool <subcommand>
-
-OPTIONS:
-  -h, --help              Show help information.
-
+```text
 CONFIGURATION SUBCOMMANDS:
   setup                   Set up xtool for iOS development
+  doctor                  Check that everything xtool needs is installed
   auth                    Manage Apple Developer Services authentication
   sdk                     Manage the Darwin Swift SDK
 
 DEVELOPMENT SUBCOMMANDS:
   new                     Create a new xtool SwiftPM project
-  dev                     Build and run an xtool SwiftPM project
+  dev                     Build, run (--launch/--debug/--live), test, upload, vscode, build-server
   ds                      Interact with Apple Developer Services
 
 DEVICE SUBCOMMANDS:
-  devices                 List devices
-  install                 Install an ipa file to your device
-  uninstall               Uninstall an installed app
-  launch                  Launch an installed app
-
-  See 'xtool help <subcommand>' for detailed help.
+  devices                 List connected iOS devices
+  apps                    List installed apps and signing origins
+  logs                    Stream a device's live system/app log
+  crashes                 List and pull symbolicated crash reports
+  install / uninstall     Install or remove apps on a device
+  launch                  Launch (or debug) an installed app
+  pair                    Pair a device for Wi-Fi launching and debugging (iOS 17+)
+  symbols                 Download device system symbols for faster lldb debugging
+  control                 Screenshots, taps, swipes, typing, and hardware buttons (iOS 17+)
 ```
 
-### Library
+## Building from Source
 
-You can consume xtool itself as a Swift Package, to enable your own app to interact with Apple Developer Services, iOS devices, and more. You can use this by adding `XKit` or `XToolSupport` as a SwiftPM dependency.
+See [Windows/PORTING.md](Windows/PORTING.md) for full instructions on building `xtool.exe` from source on Windows (vcpkg overlay ports, dependency patches in `Windows/patches/`, Rust FFI components, and packaging via `Windows/package.sh`).
 
-Note: while we aim to uphold semver semantics on the CLI interface (breaking change = major version bump), the Swift interface does not offer the same guarantees.
+## Credits & License
 
-```swift
-// package dependency:
-.package(url: "https://github.com/xtool-org/xtool", .upToNextMinor(from: "1.2.0"))
-// target dependency:
-.product(name: "XKit", package: "xtool")
-```
+Originally created by [Kabir Oberai](https://github.com/kabiroberai) and contributors at **[xtool-org/xtool](https://github.com/xtool-org/xtool)**.  
+Released under the [MIT License](LICENSE.md).

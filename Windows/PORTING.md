@@ -4,7 +4,7 @@ Goal: xtool 2.x running natively on Windows with **every feature it has on Linux
 Rule: changes only *add* `#if os(Windows)` / `#elseif os(Windows)` branches; macOS/Linux code is untouched,
 so every change can go upstream.
 
-Branch: `windows-2.x` in `C:\Users\expo\projects\xtool`, based on `origin/pre/2.x` (xtool 2.0, PR #449),
+Branch: `windows-2.x` in `%USERPROFILE%\projects\xtool`, based on `origin/pre/2.x` (xtool 2.0, PR #449),
 at `4f542c6 Merge branch 'main' into pre/2.x`.
 
 ## Setup on a machine
@@ -12,12 +12,12 @@ at `4f542c6 Merge branch 'main' into pre/2.x`.
 1. **Developer Mode on** (Settings → System → For developers): checkouts contain symlinks
    (swift-issue-reporting, Spectre), and unxip makes symlinks when extracting Xcode.xip.
 2. Swift 6.4.3 for Windows, Visual Studio 18 Build Tools, Rust (`rustup`), Git Bash.
-3. vcpkg (`C:\Users\expo\projects\vcpkg`), triplet `x64-windows`:
+3. vcpkg (`%USERPROFILE%\projects\vcpkg`), triplet `x64-windows`:
    `vcpkg install libimobiledevice libimobiledevice-glue libplist libusbmuxd openssl pkgconf liblzma zlib --triplet x64-windows --overlay-ports=<xtool>/Windows/vcpkg-ports`
    (the overlay fixes libimobiledevice's 64-bit byte order under MSVC, see "Install and launch on the device";
    on an existing install: `vcpkg remove libimobiledevice:x64-windows` first)
 4. `pkg-config`: copy `vcpkg/installed/x64-windows/tools/pkgconf/pkgconf.exe` as `pkg-config.exe` (+ `pkgconf-8.dll`)
-   into a directory on PATH (here `C:\Users\expo\projects\xtool-win-tools`).
+   into a directory on PATH (here `%USERPROFILE%\projects\xtool-win-tools`).
 5. In Git Bash, from the xtool root:
    ```sh
    . Windows/env.sh                 # PATH, PKG_CONFIG_PATH, XTOOL_WIN_FLAGS
@@ -93,7 +93,7 @@ Runtime needs the vcpkg DLLs on PATH (`env.sh` adds `vcpkg/installed/x64-windows
    `devices`, `install`, `launch`, `uninstall`, `setup`.
    Checked so far (Release build, 2026-12-10): `--version`, `--help`, `auth status`, `sdk status`,
    `ds teams|certificates|identifiers|devices|profiles` (all list correctly), `devices` (waits until the
-   phone is reachable, then `raspi-wifi [usb]`), `dev build`, `dev build --sign`, `dev run` (PetNote,
+   phone is reachable, then `<device> [usb]`), `dev build`, `dev build --sign`, `dev run` (PetNote,
    Ice Cubes). Not yet: `auth login|logout`, `ds anisette`, `sdk build|install|update|remove`, `new`,
    `install`, `launch`, `uninstall`, `setup`. Also checked: `new` (+ `dev build` of it, 12 s with the
    shared SDK module cache), `dev generate-xcode-project`, `ds anisette`.
@@ -112,7 +112,7 @@ Runtime needs the vcpkg DLLs on PATH (`env.sh` adds `vcpkg/installed/x64-windows
    - WebSocket (anisette) over NIO on Windows.
 4. **On-device debugging (iOS 17+)** — a *new* feature, not a port: upstream `DDIMounter.swift` is wrapped in
    `#if false` on every platform (macOS too) and nothing calls it, so there is nothing to restore for parity.
-   Plan: `C:\Users\expo\projects\swift-idevice` (Swift bindings over the Rust `idevice` FFI) and its
+   Plan: `%USERPROFILE%\projects\swift-idevice` (Swift bindings over the Rust `idevice` FFI) and its
    `docs/xtool-integration.md`. Step S2 is done in this tree (see "DDI capture" below); S0/S3+ need a device.
 5. **Packaging into forks**: one fork per dependency, branch `windows` = upstream + one commit per fix
    (`subsystem: imperative description`); xtool fork's `Package.swift` points at them until upstream merges;
@@ -179,9 +179,9 @@ Windows, first by swapping the tools into the installed SDK, then end to end: `X
 XTL_OAM_TARBALL=… xtool sdk build` (10 min) → `sdk install` → `new HelloWin2` → `dev build` (1m44s) → Mach-O
 arm64. Then `auth login`, `dev run` to the iPhone and `launch` (see "Install and launch on the device").
 Next: `launch --debug`. Test project:
-`C:\Users\expo\xtool-sdk-debug\apps\HelloWin`.
-`C:\Users\expo\xtool-sdk-debug\xsr` holds the unpacked pkg/DDI used as a reference. Delete a partial SDK
-output with `cmd /c rmdir /s /q "\\?\C:\Users\expo\xtool-sdk-debug\sdk"`.
+`%USERPROFILE%\xtool-sdk-debug\apps\HelloWin`.
+`%USERPROFILE%\xtool-sdk-debug\xsr` holds the unpacked pkg/DDI used as a reference. Delete a partial SDK
+output with `cmd /c rmdir /s /q "\\?\%USERPROFILE%\xtool-sdk-debug\sdk"`.
 
 - unxip `WindowsDisk`: links whose target has `..` were never recognised as directory links (`\\?\` paths
   don't resolve `..`) → 78 file-symlinks to directories, unreadable; now normalised, and the fix-up pass
@@ -302,7 +302,7 @@ Open:
 Xcode's `actool` (asset catalogs), `ibtool` (storyboards/XIBs) and `momc` (Core Data models) are closed
 and macOS-only. SweetPad (sweetpad-dev/sweetpad, MIT OR Apache-2.0, Rust) has reimplementations that
 speak Xcode's command lines. They are built standalone in
-`C:\Users\expo\projects\research\resource-tools`: one binary, dispatched by its name, copied as
+`%USERPROFILE%\projects\research\resource-tools`: one binary, dispatched by its name, copied as
 `actool.exe`, `ibtool.exe` and `momc.exe` into `<SDK>/toolset/bin` (provenance and steps in its README).
 The SweetPad code is unchanged except `localtime_s` in momc and a minimal `sweetpad-lib` without its
 Unix-only modules. xtool's code is unchanged: swift-build finds the tools by name on its executable search
@@ -327,7 +327,7 @@ On Windows swift-build needed fixes for that (`Windows/patches/swift-build.patch
   `Get-Item -LiteralPath … | LastWriteTime = Get-Date` (`touch -c` for files and directories; encoded,
   so no path needs quoting).
 
-Verified (build only, clean and incremental), `C:\Users\expo\xtool-sdk-debug\apps`:
+Verified (build only, clean and incremental), `%USERPROFILE%\xtool-sdk-debug\apps`:
 - HelloAssets: a color set → `Assets.car` in the package's resource bundle.
 - HelloResources: color set + `Main.storyboard` + `Model.xcdatamodeld` (entity `Note`, class codegen) →
   `Assets.car`, `Main.storyboardc` (`Info.plist`, two nibs), `Model.momd` (`Model.mom`,
@@ -344,7 +344,7 @@ Xcode's for 54/99 catalogs, 457/588 storyboards and 11/11 Core Data models.
 
 ## Real Xcode projects (2026-12-09)
 
-Downloaded open-source apps (`C:\Users\expo\xtool-sdk-debug\apps`), built with `xtool dev build` from the
+Downloaded open-source apps (`%USERPROFILE%\xtool-sdk-debug\apps`), built with `xtool dev build` from the
 `.xcodeproj` (xtool 2.x converts it to a PIF itself):
 
 - **sindresorhus/Blear** (MIT; app + Action Extension, two asset catalogs, package `Defaults`, a SwiftLint
