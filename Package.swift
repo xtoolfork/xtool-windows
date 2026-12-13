@@ -32,7 +32,7 @@ let platformDependencies: [Package.Dependency] = [
     .package(url: "https://github.com/apple/xcode-project-format.git", .upToNextMinor(from: "0.1.0")),
     .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.23.0"),
     .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.15.0"),
-    .package(url: "https://github.com/saagarjha/unxip", from: "3.2.0"),
+    .package(url: "https://github.com/xtoolfork/unxip.git", revision: "1f90f91228a7a2469885838176240d68c7117484"),
     // NB: this should only be imported from XcodeProjects.
     .package(url: "https://github.com/tuist/XcodeProj.git", from: "9.17.5"),
 ]
