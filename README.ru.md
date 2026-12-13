@@ -32,8 +32,12 @@ irm https://raw.githubusercontent.com/xtoolfork/xtool-windows/main/Windows/insta
 - проверит и доустановит недостающие зависимости через `winget` (Swift 6.4+, Visual Studio C++ Build Tools, Git for Windows, Apple Devices);
 - включит **Developer Mode** и **Long Paths** (один UAC-запрос, если ещё не включены);
 - скачает последний `xtool-windows-x64.zip`, сверит **SHA-256** и распакует в `%LOCALAPPDATA%\xtool`;
-- добавит `xtool` (и алиас `xtoolw`) в пользовательский `PATH` и зарегистрирует **xtool for Windows** в «Установленных приложениях» Windows (с чистым удалением через `uninstall.ps1`);
+- добавит `xtool` и `xtoolw` в пользовательский `PATH` и зарегистрирует **xtool for Windows** в «Установленных приложениях» Windows;
 - запустит `xtool doctor` для проверки окружения.
+
+Если не хватает компонентов, CLI останется установленным. Следуйте подсказкам, выполните `xtool setup`, затем повторите `xtool doctor`. При обновлении старая папка сохраняется рядом с новой. Деинсталлятор снимает регистрацию и убирает путь из PATH. Оставшиеся файлы можно проверить и удалить вручную.
+
+В Windows файловое хранилище XKit использует DPAPI текущего пользователя. Старые записи шифруются при первом чтении. Предыдущие версии не смогут прочитать их после миграции и могут потребовать повторного входа.
 
 При прямом запуске `Windows/install.ps1` доступны флаги: `-CocoaPods`, `-ReactNative`, `-SkipPrereqs`, `-Yes`, `-Bundle <путь-к-zip>`.
 
@@ -135,6 +139,43 @@ xtool dev vscode
 | | `xtool control` | Скриншоты, тапы, свайпы, ввод текста и аппаратные кнопки (iOS 17+) |
 
 Полный список опций: `xtool --help` и `xtool help <команда>`.
+
+## Flutter и React Native
+
+### Flutter (iOS на Windows)
+
+`xtool dev build` автоматически перехватывает macOS-фазы `xcode_backend.sh` в `ios/Runner.xcodeproj` и выполняет их нативно через встроенный `xtool flutter-backend`:
+
+```powershell
+# 1. Сгенерируйте ios/Flutter/Generated.xcconfig
+flutter pub get
+
+# 2. В папке ios/ (добавьте `xtool.yml` с `version: 1`)
+Set-Location ios
+xtool dev build
+```
+
+- **Debug:** собирает `Runner.app` с `Flutter.framework` (JIT) и `App.framework` (Dart kernel + assets).
+- **Release / Profile (AOT):** укажите в `XTOOL_GEN_SNAPSHOT` путь к Windows-сборке `gen_snapshot.exe` под iOS `arm64`, совпадающей с ревизией движка Flutter (`<flutter>/bin/internal/engine.version`, например из `xcross-compilers`), и запустите `xtool dev build -c release`.
+
+### React Native и CocoaPods
+
+Установите Ruby/CocoaPods + Node.js и автоматически подключите Windows-шим CocoaPods:
+
+```powershell
+.\Windows\install.ps1 -CocoaPods -ReactNative
+```
+
+Затем в проекте React Native:
+
+```powershell
+npm ci
+Set-Location ios
+pod install
+xtool dev build
+```
+
+В бандл `xtool` уже входят Windows-шим CocoaPods (`share/cocoapods/xtool_cocoapods_windows.rb`, подключается через `RUBYOPT`), обёртки `xcrun` / `ld` / `ipconfig` и встроенная эмуляция `rsync`, поэтому `pod install` и сборка Hermes-бандла работают нативно на Windows.
 
 ## Сборка из исходников
 

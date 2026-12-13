@@ -32,8 +32,12 @@ The installer automatically:
 - installs missing prerequisites via `winget` (Swift 6.4+, Visual Studio C++ Build Tools, Git for Windows, Apple Devices);
 - enables **Developer Mode** and **Long Paths** (one UAC prompt if not already enabled);
 - downloads and SHA-256-verifies the latest `xtool-windows-x64.zip` into `%LOCALAPPDATA%\xtool`;
-- adds `xtool` (and alias `xtoolw`) to your user `PATH` and registers **xtool for Windows** in Windows Installed Apps (with a clean `uninstall.ps1`);
+- adds `xtool` and `xtoolw` to your user `PATH` and registers **xtool for Windows** in Installed Apps;
 - runs `xtool doctor` to verify the environment.
+
+If prerequisites are missing, the CLI stays installed. Follow the reported fixes, run `xtool setup`, then repeat `xtool doctor`. Updates retain the previous folder alongside the new one. Uninstall removes registration and PATH entries. Review and remove retained files manually.
+
+Windows protects XKit's directory storage with user-scoped DPAPI. Existing entries migrate on first read. Older releases cannot read migrated entries and may require a fresh sign-in.
 
 Optional flags when invoking `Windows/install.ps1` directly: `-CocoaPods`, `-ReactNative`, `-SkipPrereqs`, `-Yes`, `-Bundle <path-to-zip>`.
 
@@ -135,6 +139,43 @@ xtool dev vscode
 | | `xtool control` | Screenshots, taps, swipes, typing, hardware buttons (iOS 17+) |
 
 Run `xtool --help` or `xtool help <subcommand>` for full options.
+
+## Flutter & React Native
+
+### Flutter (iOS on Windows)
+
+`xtool dev build` automatically intercepts Flutter's macOS-only `xcode_backend.sh` build phases and runs them natively via `xtool flutter-backend`:
+
+```powershell
+# 1. Generate ios/Flutter/Generated.xcconfig
+flutter pub get
+
+# 2. In the ios/ folder (add an `xtool.yml` with `version: 1`)
+Set-Location ios
+xtool dev build
+```
+
+- **Debug:** produces `Runner.app` with `Flutter.framework` (JIT) and `App.framework` (Dart kernel + assets).
+- **Release / Profile (AOT):** set `XTOOL_GEN_SNAPSHOT` to a Windows-host `gen_snapshot.exe` targeting iOS `arm64` matching your Flutter engine revision (`<flutter>/bin/internal/engine.version`, e.g. from `xcross-compilers`), then run `xtool dev build -c release`.
+
+### React Native & CocoaPods
+
+Install Ruby/CocoaPods + Node.js and configure the Windows CocoaPods shim automatically:
+
+```powershell
+.\Windows\install.ps1 -CocoaPods -ReactNative
+```
+
+Then in your React Native project:
+
+```powershell
+npm ci
+Set-Location ios
+pod install
+xtool dev build
+```
+
+`xtool` bundles the CocoaPods Windows shim (`share/cocoapods/xtool_cocoapods_windows.rb`, loaded via `RUBYOPT`), POSIX tool wrappers (`xcrun`, `ld`, `ipconfig`), and built-in `rsync` emulation so `pod install` and Hermes JS bundling work natively on Windows.
 
 ## Building from Source
 
