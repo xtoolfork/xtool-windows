@@ -22,7 +22,7 @@
 Откройте PowerShell и выполните:
 
 ```powershell
-irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/windows-2.x/Windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
 ```
 
 Скрипт сам проверит и доустановит зависимости через `winget` (Swift 6.4+, VS C++ Build Tools, Git for Windows, Apple Devices), включит Developer Mode и Long Paths, скачает свежий `xtool-windows-x64.zip` с проверкой SHA-256, пропишет `xtool` (и алиас `xtoolw`) в `PATH`, зарегистрирует **xtool for Windows** в «Установленных приложениях» Windows (с чистым удалением через `uninstall.ps1`) и запустит `xtool doctor`. После этого скачайте `Xcode.xip` из [Apple Developer Downloads](https://developer.apple.com/download/all/) и выполните `xtool setup`.
@@ -66,7 +66,7 @@ xtool dev vscode
 Нужны Swift 6.4.3 или новее, Visual Studio C++ Build Tools с Windows SDK и Git for Windows (Rust/Cargo не требуется — готовые бинарники `rcodesign` и `swift-idevice` скачиваются автоматически). Bootstrap устанавливает зафиксированные vcpkg-зависимости; пропатченные Swift-зависимости подтягиваются автоматически из форков, указанных в `Package.swift`.
 
 ```powershell
-git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git
+git clone https://github.com/unkwnunkw0/xtool-windows.git
 Set-Location xtool-windows
 . .\Windows\bootstrap.ps1
 swift build -c release @XToolWinFlags
@@ -98,7 +98,7 @@ Native Windows port and distribution of **[xtool-org/xtool](https://github.com/x
 Open PowerShell and run:
 
 ```powershell
-irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/windows-2.x/Windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
 ```
 
 The installer checks and installs missing prerequisites via `winget` (Swift 6.4+, VS C++ Build Tools, Git for Windows, Apple Devices), enables Developer Mode and Long Paths, downloads and SHA-256-verifies the latest `xtool-windows-x64.zip`, adds `xtool` (and `xtoolw`) to your `PATH`, registers **xtool for Windows** in Windows Installed Apps (with `uninstall.ps1`), and runs `xtool doctor`. Then download `Xcode.xip` from [Apple Developer Downloads](https://developer.apple.com/download/all/) and run `xtool setup`.
@@ -142,7 +142,7 @@ Run `xtool --help` for the CLI. Check the [Actions](https://github.com/unkwnunkw
 You need Swift 6.4.3 or newer, Visual Studio C++ Build Tools with the Windows SDK, and Git for Windows (Rust/Cargo is not required — prebuilt `rcodesign` and `swift-idevice` binaries are fetched automatically). Bootstrap installs the pinned vcpkg dependencies; patched Swift dependencies are fetched automatically from the forks pinned in `Package.swift`.
 
 ```powershell
-git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git
+git clone https://github.com/unkwnunkw0/xtool-windows.git
 Set-Location xtool-windows
 . .\Windows\bootstrap.ps1
 swift build -c release @XToolWinFlags

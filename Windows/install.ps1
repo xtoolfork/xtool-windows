@@ -3,7 +3,7 @@
     Universal Windows installer for xtool-windows (native iOS development on Windows).
 .DESCRIPTION
     One-line install:
-      irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/windows-2.x/Windows/install.ps1 | iex
+      irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
 
     Installs missing prerequisites via winget, enables Developer Mode and Long Paths
     (one UAC prompt if needed), downloads and verifies xtool-windows-x64.zip,
