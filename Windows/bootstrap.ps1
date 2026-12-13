@@ -87,11 +87,12 @@ param(
     if (!(Test-Path (Join-Path $testing 'Testing.dll'))) {
         $testing = Join-Path $swiftRoot "Platforms/$swiftVersion/Windows.platform/Developer/Library/Testing-$swiftVersion/usr/bin"
     }
-    foreach ($dll in @((Join-Path $runtime 'swiftCore.dll'), (Join-Path $testing 'Testing.dll'))) {
+    $xctest = Join-Path $swiftRoot "Platforms/$swiftVersion/Windows.platform/Developer/Library/XCTest-$swiftVersion/usr/bin64"
+    foreach ($dll in @((Join-Path $runtime 'swiftCore.dll'), (Join-Path $testing 'Testing.dll'), (Join-Path $xctest 'XCTest.dll'))) {
         if (!(Test-Path $dll)) { throw "Swift runtime component not found: $dll (override XTOOL_SWIFT_ROOT if needed)" }
     }
     $env:XTOOL_SWIFT_RUNTIME = $runtime
-    $env:Path = (@($ToolsRoot, (Join-Path $installed 'bin'), $runtime, $testing) + ($env:Path -split ';') |
+    $env:Path = (@($ToolsRoot, (Join-Path $installed 'bin'), $runtime, $testing, $xctest) + ($env:Path -split ';') |
         Where-Object { $_ } | Select-Object -Unique) -join ';'
 } $VcpkgRoot $ToolsRoot $ConfigureWindows
 

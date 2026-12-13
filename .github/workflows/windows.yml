@@ -21,5 +21,5 @@ jobs:
           . ./Windows/bootstrap.ps1 -ConfigureWindows
           swift build --build-tests @XToolWinFlags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & ./.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe
+          & ./.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe --testing-library swift-testing
           exit $LASTEXITCODE

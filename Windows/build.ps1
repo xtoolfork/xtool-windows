@@ -11,7 +11,7 @@ try {
     }
     if ($LASTEXITCODE) { throw 'Swift build failed' }
     if (!$Release) {
-        & '.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe'
+        & '.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe' --testing-library swift-testing
         if ($LASTEXITCODE) { throw 'XTool tests failed' }
     }
 } finally { Pop-Location }
