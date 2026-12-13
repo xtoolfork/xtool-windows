@@ -1,0 +1,25 @@
+name: Windows
+on:
+  push:
+    branches: [windows-2.x]
+  pull_request:
+    branches: [windows-2.x]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/windows-toolchain
+      - name: Bootstrap, build and test
+        shell: powershell
+        run: |
+          . ./Windows/bootstrap.ps1 -ConfigureWindows
+          swift build --build-tests @XToolWinFlags
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe
+          exit $LASTEXITCODE

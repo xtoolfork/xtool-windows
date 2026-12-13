@@ -1,0 +1,19 @@
+name: Set up Swift for Windows
+description: Install the pinned Swift x64 toolchain on the Windows runner
+runs:
+  using: composite
+  steps:
+    - shell: powershell
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $version = '6.4.3'
+        $installer = Join-Path $env:RUNNER_TEMP 'swift-installer.exe'
+        Invoke-WebRequest "https://download.swift.org/swift-$version-release/windows10/swift-$version-RELEASE/swift-$version-RELEASE-windows10.exe" -OutFile $installer
+        if ((Get-AuthenticodeSignature $installer).Status -ne 'Valid') { throw 'Swift installer signature is invalid' }
+        $p = Start-Process -FilePath $installer -ArgumentList '/quiet','/norestart' -WindowStyle Hidden -Wait -PassThru
+        if ($p.ExitCode -notin 0,3010) { throw "Swift installer failed: $($p.ExitCode)" }
+        $root = Join-Path $env:LOCALAPPDATA 'Programs/Swift'
+        $compiler = Get-ChildItem "$root/Toolchains/$version*/usr/bin/swift.exe" | Select-Object -First 1
+        if (!$compiler) { throw 'Swift compiler not found after installation' }
+        $compiler.DirectoryName | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+        "XTOOL_SWIFT_ROOT=$root" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append

@@ -8,6 +8,7 @@ env:
 
 jobs:
   build-linux:
+    if: github.repository == 'xtool-org/xtool'
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +37,7 @@ jobs:
             Linux/packages/xtool-${{ matrix.host.arch }}.AppImage
             Linux/packages/xtool-${{ matrix.host.arch }}.AppImage.zsync
   build-mac:
+    if: github.repository == 'xtool-org/xtool'
     runs-on: xcode-27
     permissions:
       contents: write
@@ -68,6 +70,7 @@ jobs:
             macOS/Build/Output/xtool.app.zip
             macOS/Build/Output/xtool.app.dSYM.zip
   release:
+    if: github.repository == 'xtool-org/xtool'
     needs: [build-linux, build-mac]
     runs-on: ubuntu-24.04
     permissions:
@@ -92,6 +95,7 @@ jobs:
           gh release create "$TAG" "${FLAGS[@]}" --title "v$TAG"
           gh release upload "$TAG" output/**/*.{AppImage,AppImage.zsync,app.zip,app.dSYM.zip}
   docker:
+    if: github.repository == 'xtool-org/xtool'
     uses: docker/github-builder/.github/workflows/build.yml@v1
     permissions:
       contents: read # to fetch the repository content
@@ -112,3 +116,82 @@ jobs:
         - registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+  build-windows:
+    if: startsWith(github.ref_name, 'v') && github.repository != 'xtool-org/xtool'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/windows-toolchain
+      - name: Fetch pinned SDK inputs
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ vars.XTOOL_WINDOWS_INPUT_TAG }}
+          TOOLSET_SHA256: ${{ vars.XTOOL_WINDOWS_TOOLSET_SHA256 }}
+          OAM_SHA256: ${{ vars.XTOOL_WINDOWS_OAM_SHA256 }}
+          RCODESIGN_SHA256: ${{ vars.XTOOL_WINDOWS_RCODESIGN_SHA256 }}
+          IDEVICE_SHA256: ${{ vars.XTOOL_WINDOWS_IDEVICE_SHA256 }}
+          IDEVICE_SOURCE_SHA256: ${{ vars.XTOOL_WINDOWS_IDEVICE_SOURCE_SHA256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:INPUT_TAG) { throw 'Set XTOOL_WINDOWS_INPUT_TAG to the SDK input release tag' }
+          New-Item -ItemType Directory -Force Windows/out | Out-Null
+          $inputs = @{
+            'toolset-windows-x86_64.tar.gz' = $env:TOOLSET_SHA256
+            'OpenAppleMacrosServer-windows-x86_64.tar.gz' = $env:OAM_SHA256
+            'RCodesignBinary-windows-x64.artifactbundle.zip' = $env:RCODESIGN_SHA256
+            'CIdeviceBinary-windows-x64.artifactbundle.zip' = $env:IDEVICE_SHA256
+            'swift-idevice-source.zip' = $env:IDEVICE_SOURCE_SHA256
+          }
+          foreach ($entry in $inputs.GetEnumerator()) {
+            if ($entry.Value -notmatch '^[0-9a-fA-F]{64}$') { throw "Missing SHA-256 for $($entry.Key)" }
+            gh release download $env:INPUT_TAG --repo $env:GITHUB_REPOSITORY --pattern $entry.Key --dir Windows/out
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((Get-FileHash "Windows/out/$($entry.Key)").Hash -ne $entry.Value) {
+              throw "SHA-256 mismatch for $($entry.Key)"
+            }
+          }
+      - name: Build and package release
+        shell: powershell
+        env:
+          XTL_CI: "0"
+          XTOOL_VERSION: ${{ github.ref_name }}
+        run: |
+          . ./Windows/bootstrap.ps1 -ConfigureWindows -BinaryAssets Windows/out
+          swift build -c release @XToolWinFlags
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$env:XTL_IDEVICE_PATH/out/CIdeviceBinary.artifactbundle/x86_64-unknown-windows-msvc/swift_idevice.dll" .build/out/Products/Release-windows-x86_64/
+          ./Windows/package.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: xtool-windows-x64
+          if-no-files-found: error
+          path: |
+            Windows/out/dist/xtool-windows-x64.zip
+            Windows/out/dist/xtool-windows-x64.zip.sha256
+
+  publish-windows:
+    needs: build-windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: xtool-windows-x64
+      - name: Publish Windows release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE) {
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --title $tag
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag --repo $env:GITHUB_REPOSITORY xtool-windows-x64.zip xtool-windows-x64.zip.sha256 --clobber
+          exit $LASTEXITCODE
