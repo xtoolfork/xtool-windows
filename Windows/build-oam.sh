@@ -6,7 +6,7 @@
 #   XTL_OAM_TARBALL="$PWD/out/OpenAppleMacrosServer-windows-x86_64.tar.gz" xtool sdk install ...
 #
 # The checkout must be at the tag SDKBuilder.oamVersion names. Upstream needs no
-# source change for Windows; only a release job (see PORTING.md).
+# source change for Windows; built only by the release job.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)

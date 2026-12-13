@@ -15,7 +15,7 @@
 - Установка, запуск, логи и отчёты о сбоях на подключённом устройстве; USB и Wi-Fi-сопряжение (`xtool pair`).
 - Отладка через LLDB и VS Code (`xtool dev run --debug`, `xtool dev vscode`), тесты XCTest/XCUITest и повторная сборка с перезапуском (`--live`).
 - Загрузка подписанной сборки в App Store Connect (`xtool dev upload`) при наличии платной команды и API-ключа.
-- Поддержка CocoaPods, React Native и Flutter с ограничениями, указанными в `Windows/PORTING.md`.
+- Поддержка CocoaPods, React Native и Flutter; для ряда сценариев требуются дополнительные инструменты и настройки.
 
 ## Установка готового ZIP
 
@@ -49,7 +49,7 @@ xtool dev build
 xtool dev vscode
 ```
 
-Список команд: `xtool --help`. Сводка проверенных функций и ограничений находится в [Windows/PORTING.md](Windows/PORTING.md), план и состояние CI — в [Windows/PLAN.md](Windows/PLAN.md).
+Список команд: `xtool --help`. Состояние автоматических проверок видно во вкладке [Actions](https://github.com/unkwnunkw0/xtool-windows/actions).
 
 ## Сборка из исходников
 
@@ -62,7 +62,7 @@ Set-Location xtool-windows
 swift build -c release @XToolWinFlags
 ```
 
-Точку перед путём оставьте: она загружает переменные окружения в текущий PowerShell. Если Developer Mode и длинные пути ещё не включены, запустите PowerShell от администратора и используйте `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Для сборки и запуска тестов используйте `./Windows/build.ps1`; для локальной упаковки Release-сборки нужны входные архивы SDK из `Windows/out/` — см. [Windows/PORTING.md](Windows/PORTING.md). Автоматическая публикация Windows ZIP настраивается отдельно и требует release-входов, перечисленных там же.
+Точку перед путём оставьте: она загружает переменные окружения в текущий PowerShell. Если Developer Mode и длинные пути ещё не включены, запустите PowerShell от администратора и используйте `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Для сборки и запуска тестов используйте `./Windows/build.ps1`. Локальная упаковка Release-сборки требует архивы SDK в `Windows/out/`; теговая публикация также требует заранее подготовленные входные артефакты.
 
 ---
 
@@ -81,7 +81,7 @@ Native Windows port and distribution of **[xtool-org/xtool](https://github.com/x
 - Install and launch apps, stream logs, retrieve crash reports, and pair with devices over USB or Wi-Fi (`xtool pair`).
 - Debug with LLDB and VS Code (`xtool dev run --debug`, `xtool dev vscode`), run XCTest/XCUITest, and rebuild/relaunch on changes (`--live`).
 - Upload signed builds to App Store Connect (`xtool dev upload`) with a paid team and API key.
-- CocoaPods, React Native, and Flutter support, subject to the limitations documented in `Windows/PORTING.md`.
+- CocoaPods, React Native, and Flutter support; some workflows require additional tools and configuration.
 
 ## Install the release ZIP
 
@@ -115,7 +115,7 @@ xtool dev build
 xtool dev vscode
 ```
 
-Run `xtool --help` for the CLI. See [Windows/PORTING.md](Windows/PORTING.md) for verified features and limitations, and [Windows/PLAN.md](Windows/PLAN.md) for the plan and CI status.
+Run `xtool --help` for the CLI. Check the [Actions](https://github.com/unkwnunkw0/xtool-windows/actions) tab for current automated checks.
 
 ## Build from source
 
@@ -128,7 +128,7 @@ Set-Location xtool-windows
 swift build -c release @XToolWinFlags
 ```
 
-Keep the dot before the script path: it loads environment variables into the current PowerShell session. If Developer Mode and long paths are not enabled, open PowerShell as Administrator and run `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Use `./Windows/build.ps1` to build and run tests. Packaging a local Release build also requires the SDK input archives in `Windows/out/`; see [Windows/PORTING.md](Windows/PORTING.md). Automated publication of the Windows ZIP requires the release inputs documented there.
+Keep the dot before the script path: it loads environment variables into the current PowerShell session. If Developer Mode and long paths are not enabled, open PowerShell as Administrator and run `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Use `./Windows/build.ps1` to build and run tests. Packaging a local Release build requires SDK archives in `Windows/out/`; tag-based publication also requires prepared input artifacts.
 
 ## Credits and license
 
