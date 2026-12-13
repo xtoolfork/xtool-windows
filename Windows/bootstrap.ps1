@@ -83,6 +83,11 @@ param(
     $env:XTOOL_WIN_TOOLS = (Resolve-Path $ToolsRoot).Path
     $env:PKG_CONFIG_PATH = Join-Path $installed 'lib/pkgconfig'
     $runtime = Join-Path $swiftRoot "Runtimes/$swiftVersion/usr/bin"
+    $swiftSDK = Join-Path $swiftRoot "Platforms/$swiftVersion/Windows.platform/Developer/SDKs/Windows.sdk"
+    if (!(Test-Path -LiteralPath $swiftSDK -PathType Container)) {
+        throw "Swift Windows SDK not found: $swiftSDK (override XTOOL_SWIFT_ROOT if needed)"
+    }
+    $env:SDKROOT = $swiftSDK
     $testing = Join-Path $swiftRoot "Platforms/$swiftVersion/Windows.platform/Developer/Library/Testing-$swiftVersion/usr/bin64"
     if (!(Test-Path (Join-Path $testing 'Testing.dll'))) {
         $testing = Join-Path $swiftRoot "Platforms/$swiftVersion/Windows.platform/Developer/Library/Testing-$swiftVersion/usr/bin"
