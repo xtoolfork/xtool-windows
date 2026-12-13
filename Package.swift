@@ -7,7 +7,7 @@ import PackageDescription
 let platformDependencies: [Package.Dependency] = [
     .package(url: "https://github.com/unkwnunkw0/xtool-core.git", revision: "6079f46e14460045d458994dc572600ca3f8b884"),
     .package(url: "https://github.com/unkwnunkw0/SwiftyMobileDevice.git", revision: "cd5f6bd674411398b1cd7d1a6f3a623488dbbced"),
-    .package(url: "https://github.com/unkwnunkw0/swift-rcodesign.git", revision: "3662f83197f812e026b1a9cc0f05389f04eabb7d"),
+    .package(url: "https://github.com/unkwnunkw0/swift-rcodesign.git", revision: "f00c5ec17d1236a1faa5fea9705a0eda10172e87"),
     .package(url: "https://github.com/unkwnunkw0/swift-build.git", revision: "d43096cf07cb491ef2240bf4c69ae9e2bbb757a3"),
     .package(url: "https://github.com/unkwnunkw0/swift-crypto.git", revision: "5f21f54a3707926ae6c5476c31570228779429d5"),
     .package(url: "https://github.com/unkwnunkw0/xcode-project-format.git", revision: "13a667582dc1dc1ffcd7a24427709e21bec4f8b9"),
@@ -315,13 +315,29 @@ let package = Package(
     ]
 )
 
-// Opt-in: iOS 17+ debugging (CoreDevice tunnel, RSD, DDI, debugserver) through
-// swift-idevice, which wraps the Rust `idevice` crate. Off by default, so a
-// plain build is unchanged. `XTL_IDEVICE=1` uses a checkout next to this one;
-// `XTL_IDEVICE_PATH` points elsewhere. Code using it is `#if XTL_IDEVICE`
-// (not `canImport`, which also sees a module left in .build by an earlier build).
-if Context.environment["XTL_IDEVICE"] == "1" || Context.environment["XTL_IDEVICE_PATH"] != nil {
-    package.dependencies.append(.package(path: Context.environment["XTL_IDEVICE_PATH"] ?? "../swift-idevice"))
+// iOS 17+ debugging (CoreDevice tunnel, RSD, DDI, debugserver, XCTest) through
+// swift-idevice, which wraps the Rust `idevice` crate. Enabled by default on
+// Windows using the prebuilt artifactbundle (set `XTL_IDEVICE=0` to disable, or
+// `XTL_IDEVICE_PATH` for a local checkout). Opt-in on macOS/Linux via `XTL_IDEVICE=1`.
+#if os(Windows)
+let enableIdevice = Context.environment["XTL_IDEVICE"] != "0"
+#else
+let enableIdevice = Context.environment["XTL_IDEVICE"] == "1" || Context.environment["XTL_IDEVICE_PATH"] != nil
+#endif
+
+if enableIdevice {
+    if let localPath = Context.environment["XTL_IDEVICE_PATH"] {
+        package.dependencies.append(.package(path: localPath))
+    } else {
+        #if os(Windows)
+        package.dependencies.append(.package(
+            url: "https://github.com/unkwnunkw0/swift-idevice.git",
+            revision: "652fde9557f4a013d696eb90ac9d17db6675d2a2"
+        ))
+        #else
+        package.dependencies.append(.package(path: "../swift-idevice"))
+        #endif
+    }
     for target in package.targets where target.name == "XKit" {
         target.dependencies.append(.product(
             name: "Idevice",

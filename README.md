@@ -53,7 +53,7 @@ xtool dev vscode
 
 ## Сборка из исходников
 
-Нужны Swift 6.4.3 или новее, Visual Studio C++ Build Tools с Windows SDK, Git for Windows и Rust/Cargo (для локальной сборки Windows-библиотеки `rcodesign`). Bootstrap устанавливает зафиксированные vcpkg-зависимости; пропатченные Swift-зависимости подтягиваются автоматически из форков, указанных в `Package.swift`.
+Нужны Swift 6.4.3 или новее, Visual Studio C++ Build Tools с Windows SDK и Git for Windows (Rust/Cargo не требуется — готовые бинарники `rcodesign` и `swift-idevice` скачиваются автоматически). Bootstrap устанавливает зафиксированные vcpkg-зависимости; пропатченные Swift-зависимости подтягиваются автоматически из форков, указанных в `Package.swift`.
 
 ```powershell
 git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git
@@ -119,7 +119,7 @@ Run `xtool --help` for the CLI. Check the [Actions](https://github.com/unkwnunkw
 
 ## Build from source
 
-You need Swift 6.4.3 or newer, Visual Studio C++ Build Tools with the Windows SDK, Git for Windows, and Rust/Cargo (to build the Windows `rcodesign` library locally). Bootstrap installs the pinned vcpkg dependencies; patched Swift dependencies are fetched automatically from the forks pinned in `Package.swift`.
+You need Swift 6.4.3 or newer, Visual Studio C++ Build Tools with the Windows SDK, and Git for Windows (Rust/Cargo is not required — prebuilt `rcodesign` and `swift-idevice` binaries are fetched automatically). Bootstrap installs the pinned vcpkg dependencies; patched Swift dependencies are fetched automatically from the forks pinned in `Package.swift`.
 
 ```powershell
 git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git

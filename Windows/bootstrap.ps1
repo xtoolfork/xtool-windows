@@ -111,7 +111,8 @@ if ([bool]$env:XTOOL_RCODESIGN_URL -ne [bool]$env:XTOOL_RCODESIGN_SHA256) {
     throw 'Set both XTOOL_RCODESIGN_URL and XTOOL_RCODESIGN_SHA256'
 }
 $repo = Split-Path $PSScriptRoot -Parent
-if ($BinaryAssets -or !$env:XTOOL_RCODESIGN_URL) {
+if ($BinaryAssets) {
+    $BinaryAssets = (Resolve-Path $BinaryAssets).Path
     Push-Location $repo
     try {
         swift package resolve
@@ -121,15 +122,14 @@ if ($BinaryAssets -or !$env:XTOOL_RCODESIGN_URL) {
             if ($LASTEXITCODE) { throw 'Unable to edit swift-rcodesign before preparing its Windows artifact' }
         }
     } finally { Pop-Location }
-}
-if ($BinaryAssets) {
-    $BinaryAssets = (Resolve-Path $BinaryAssets).Path
+    $env:XTOOL_RCODESIGN_LOCAL = '1'
     Expand-Archive (Join-Path $BinaryAssets 'RCodesignBinary-windows-x64.artifactbundle.zip') (Join-Path $repo 'Packages/swift-rcodesign/out') -Force
     $idevice = Join-Path $repo '.build/windows-dependencies/swift-idevice'
     Expand-Archive (Join-Path $BinaryAssets 'swift-idevice-source.zip') $idevice -Force
     Expand-Archive (Join-Path $BinaryAssets 'CIdeviceBinary-windows-x64.artifactbundle.zip') (Join-Path $idevice 'out') -Force
+    $env:XTOOL_IDEVICE_LOCAL = '1'
     $env:XTL_IDEVICE_PATH = $idevice
-} elseif (!$env:XTOOL_RCODESIGN_URL) {
+} elseif ($env:XTOOL_RCODESIGN_LOCAL -eq '1') {
     & (Join-Path $PSScriptRoot 'build-rcodesign.ps1')
 }
 
