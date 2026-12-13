@@ -7,30 +7,43 @@ so every change can go upstream.
 Branch: `windows-2.x` in `%USERPROFILE%\projects\xtool`, based on `origin/pre/2.x` (xtool 2.0, PR #449),
 at `4f542c6 Merge branch 'main' into pre/2.x`.
 
-## Setup on a machine
+## Windows build and release
 
-1. **Developer Mode on** (Settings → System → For developers): checkouts contain symlinks
-   (swift-issue-reporting, Spectre), and unxip makes symlinks when extracting Xcode.xip.
-2. Swift 6.4.3 for Windows, Visual Studio 18 Build Tools, Rust (`rustup`), Git Bash.
-3. vcpkg (`%USERPROFILE%\projects\vcpkg`), triplet `x64-windows`:
-   `vcpkg install libimobiledevice libimobiledevice-glue libplist libusbmuxd openssl pkgconf liblzma zlib --triplet x64-windows --overlay-ports=<xtool>/Windows/vcpkg-ports`
-   (the overlay fixes libimobiledevice's 64-bit byte order under MSVC, see "Install and launch on the device";
-   on an existing install: `vcpkg remove libimobiledevice:x64-windows` first)
-4. `pkg-config`: copy `vcpkg/installed/x64-windows/tools/pkgconf/pkgconf.exe` as `pkg-config.exe` (+ `pkgconf-8.dll`)
-   into a directory on PATH (here `%USERPROFILE%\projects\xtool-win-tools`).
-5. In Git Bash, from the xtool root:
-   ```sh
-   . Windows/env.sh                 # PATH, PKG_CONFIG_PATH, XTOOL_WIN_FLAGS
-   swift package resolve
-   Windows/apply-patches.sh         # swift package edit + Windows/patches/*.patch
-   Windows/build-rcodesign.sh       # Rust signing library for Windows
-   swift build $XTOOL_WIN_FLAGS
-   ```
-   Logs of the builds so far: the session scratchpad (`xtool-build-*.log`, `ahc-build-*.log`).
+In PowerShell, with Swift 6.4+, Git, MSVC x64 Build Tools, the Windows SDK, and Rust installed:
 
-`XTOOL_WIN_FLAGS` = `-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` for C and C++: Swift 6.4.3's clang 21
-vs the MSVC 14.52 STL (wants clang 22) — hits BoringSSL's C++ in swift-crypto/swift-nio-ssl.
-Goes away with a Swift toolchain on clang 22.
+```powershell
+. ./Windows/bootstrap.ps1
+swift build -c release @XToolWinFlags
+./Windows/package.ps1
+```
+
+Bootstrap checks Developer Mode and long paths (`-ConfigureWindows` enables both
+from an elevated PowerShell), imports vcvars64, and configures vcpkg, pkg-config,
+Swift runtime DLLs and patched SwiftPM checkouts. To run the tests, use
+`./Windows/build.ps1`. If PowerShell execution policy blocks local scripts, run
+the command in a PowerShell process with `-ExecutionPolicy Bypass`.
+
+Packaging takes `toolset-windows-x86_64.tar.gz` and
+`OpenAppleMacrosServer-windows-x86_64.tar.gz` from `Windows/out/`.
+For tagged releases, put those archives in an input release in the same repository.
+Set `XTOOL_WINDOWS_INPUT_TAG`, `XTOOL_WINDOWS_TOOLSET_SHA256` and
+`XTOOL_WINDOWS_OAM_SHA256` in GitHub Actions repository variables. The same release must also contain
+`RCodesignBinary-windows-x64.artifactbundle.zip`,
+`CIdeviceBinary-windows-x64.artifactbundle.zip` and `swift-idevice-source.zip`.
+Set their SHA-256 values in `XTOOL_WINDOWS_RCODESIGN_SHA256`,
+`XTOOL_WINDOWS_IDEVICE_SHA256` and `XTOOL_WINDOWS_IDEVICE_SOURCE_SHA256`.
+The workflow verifies each download before bootstrap assembles the local
+SwiftPM artifact bundles. This also works with a private release. Provide the
+resource compilers in the toolset archive if the release should support building
+asset catalogs, storyboards and Core Data models out of the box. A local package
+can also inject the resource compiler with `-ResourceTools <path-to-actool.exe>`.
+
+`Windows/build-rust-artifacts.ps1` stages the two Windows Rust binary archives
+and checksums. Configure published artifact URLs with
+`XTOOL_RCODESIGN_URL` / `XTOOL_RCODESIGN_SHA256` and, in the swift-idevice
+checkout, `XTOOL_IDEVICE_URL` / `XTOOL_IDEVICE_SHA256`. Continue to set
+`XTL_IDEVICE=1` with a sibling swift-idevice checkout, or use
+`XTL_IDEVICE_PATH` for an alternate checkout.
 
 ## Done
 

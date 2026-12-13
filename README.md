@@ -76,7 +76,27 @@ DEVICE SUBCOMMANDS:
 
 ## Building from Source
 
-See [Windows/PORTING.md](Windows/PORTING.md) for full instructions on building `xtool.exe` from source on Windows (vcpkg overlay ports, dependency patches in `Windows/patches/`, Rust FFI components, and packaging via `Windows/package.sh`).
+Install Swift 6.4.3, Visual Studio C++ Build Tools with the Windows SDK, Git
+for Windows, and Rust. Enable Developer Mode and long paths. Bootstrap can
+enable the two Windows settings with `-ConfigureWindows` from an elevated shell.
+
+```powershell
+git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git
+cd xtool-windows
+. ./Windows/bootstrap.ps1
+swift build -c release @XToolWinFlags
+```
+
+Keep the leading dot. Bootstrap sets up the current PowerShell session, including
+the MSVC and Windows SDK environment. It installs the pinned vcpkg dependencies
+for a new checkout and applies the Windows dependency patches. Use
+`./Windows/build.ps1` to build and run the test suite.
+
+Download the ZIP and its `.sha256` from the
+[Windows releases](https://github.com/unkwnunkw0/xtool-windows/releases). Compare
+`Get-FileHash ./xtool-windows-x64.zip -Algorithm SHA256` with the release checksum
+before extracting. See [Windows/PORTING.md](Windows/PORTING.md) for release inputs
+and optional features.
 
 ## Credits & License
 
