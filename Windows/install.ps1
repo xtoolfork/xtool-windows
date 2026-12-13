@@ -176,14 +176,14 @@ function Register-InstalledApp([string]$InstallDir, [string]$Version, [string]$R
 param()
 $ErrorActionPreference = 'Stop'
 $installDir = $PSScriptRoot
+$registered = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\xtool-windows' InstallLocation
+if ($registered -ne $installDir) { throw 'This is not the registered installation.' }
 $binDir = (Join-Path $installDir 'bin').TrimEnd('\')
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $filtered = @($userPath -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $binDir })
 [Environment]::SetEnvironmentVariable('Path', ($filtered -join ';'), 'User')
 Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\xtool-windows' -Force -ErrorAction SilentlyContinue
-Write-Host "Removed xtool-windows from PATH and Installed Apps. Removing $installDir..."
-$cleanup = "Start-Sleep -Seconds 1; Remove-Item -LiteralPath '$installDir' -Recurse -Force -ErrorAction SilentlyContinue"
-Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-WindowStyle', 'Hidden', '-Command', $cleanup)
+Write-Host "Unregistered xtool. Files retained at $installDir for manual removal."
 '@ | Set-Content -LiteralPath $uninstallScript -Encoding utf8
 
     $regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\xtool-windows'
@@ -208,7 +208,25 @@ Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-WindowS
     Write-Ok "Registered 'xtool for Windows' ($Version) in Windows Installed Apps."
 }
 
+function Assert-InstallTarget([string]$Path) {
+    if (!$Path -or $Path -eq [IO.Path]::GetPathRoot($Path) -or $Path.Contains(';')) { throw 'Invalid install directory' }
+    if (!(Test-Path -LiteralPath $Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force
+    if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Install directory must be a regular directory'
+    }
+    if (!(Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) { return }
+    foreach ($name in 'bin\xtool.exe','bin\xtool-emulate-tool.exe','VERSION','uninstall.ps1') {
+        if (!(Test-Path -LiteralPath (Join-Path $Path $name) -PathType Leaf)) {
+            throw "Refusing to replace unrelated directory $Path"
+        }
+    }
+}
+
 # --- Main ---
+$InstallDir = [IO.Path]::GetFullPath($InstallDir)
+if ($InstallDir -ne [IO.Path]::GetPathRoot($InstallDir)) { $InstallDir = $InstallDir.TrimEnd('\') }
+Assert-InstallTarget $InstallDir
 
 Write-Host ''
 Write-Host 'xtool for Windows — Installer' -ForegroundColor White
@@ -287,17 +305,14 @@ try {
         Write-Step "Downloading xtool-windows-x64.zip ($versionLabel)..."
         curl.exe --fail --location --progress-bar --output $zipPath $release.ZipUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to download $($release.ZipUrl)" }
-        if ($release.ShaUrl) {
-            $shaPath = Join-Path $tempWork 'xtool-windows-x64.zip.sha256'
-            curl.exe --fail --location --silent --show-error --output $shaPath $release.ShaUrl
-            if ($LASTEXITCODE -ne 0) { throw "Failed to download $($release.ShaUrl)" }
-            $expected = ((Get-Content -LiteralPath $shaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
-            $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $expected) {
-                throw "SHA-256 mismatch! Expected $expected, got $actual."
-            }
-            Write-Ok "Verified SHA-256 ($actual)."
-        }
+        if (!$release.ShaUrl) { throw 'Release has no SHA-256 checksum' }
+        $shaPath = Join-Path $tempWork 'xtool-windows-x64.zip.sha256'
+        curl.exe --fail --location --silent --show-error --output $shaPath $release.ShaUrl
+        if ($LASTEXITCODE -ne 0) { throw "Failed to download $($release.ShaUrl)" }
+        $expected = ((Get-Content -LiteralPath $shaPath -Raw).Trim() -split '\s+')[0]
+        $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw 'Release SHA-256 mismatch' }
+        Write-Ok "Verified SHA-256 ($actual)."
     }
 
     $extractDir = Join-Path $tempWork 'extract'
@@ -306,35 +321,72 @@ try {
     $payload = Join-Path $extractDir 'xtool-windows-x64'
     if (!(Test-Path -LiteralPath $payload)) { $payload = $extractDir }
 
-    if (Test-Path -LiteralPath $InstallDir) {
-        Remove-Item -LiteralPath $InstallDir -Recurse -Force
+    foreach ($name in 'bin\xtool.exe','bin\xtool-emulate-tool.exe','VERSION') {
+        if (!(Test-Path -LiteralPath (Join-Path $payload $name) -PathType Leaf)) { throw "Missing $name in archive" }
     }
-    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Get-ChildItem -LiteralPath $payload -Force | Move-Item -Destination $InstallDir
+    Assert-InstallTarget $InstallDir
+    $backup = "$InstallDir.previous-$([guid]::NewGuid())"
+    $stage = "$InstallDir.stage-$([guid]::NewGuid())"
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    Get-ChildItem -LiteralPath $payload -Force | Copy-Item -Destination $stage -Recurse
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\xtool-windows'
+    $oldReg = Get-ItemProperty -LiteralPath $reg -ErrorAction SilentlyContinue
+    $oldPath = [Environment]::GetEnvironmentVariable('Path','User')
+    $oldRuby = [Environment]::GetEnvironmentVariable('RUBYOPT','User')
+    $processPath = $env:Path
+    $activated = $false
+    $registering = $false
+    if (Test-Path -LiteralPath $InstallDir) { [IO.Directory]::Move($InstallDir,$backup) }
+    try {
+        [IO.Directory]::Move($stage,$InstallDir)
+        $activated = $true
+        $exe = Join-Path $InstallDir 'bin\xtool.exe'
+        & $exe --version
+        if ($LASTEXITCODE) { throw 'New xtool cannot start' }
+        $report = @(& $exe doctor)
+        $doctorExit = $LASTEXITCODE
+        $report | ForEach-Object { Write-Host $_ }
+        if ($doctorExit -ne 0 -and ($doctorExit -ne 1 -or !($report -match '^\[fail\]') -or
+            ($report -match '^\[fail\] xtool files:'))) { throw "xtool doctor failed ($doctorExit)" }
 
-    # Convenience alias `xtoolw` alongside `xtool.exe`.
-    $binDir = Join-Path $InstallDir 'bin'
-    '@echo off' + "`r`n" + '"%~dp0xtool.exe" %*' | Set-Content -LiteralPath (Join-Path $binDir 'xtoolw.cmd') -Encoding ascii
+        # Convenience alias `xtoolw` alongside `xtool.exe`.
+        $binDir = Join-Path $InstallDir 'bin'
+        '@echo off' + "`r`n" + '"%~dp0xtool.exe" %*' | Set-Content -LiteralPath (Join-Path $binDir 'xtoolw.cmd') -Encoding ascii
 
-    if ($versionLabel -eq 'local' -and (Test-Path (Join-Path $InstallDir 'VERSION'))) {
-        $versionLabel = (Get-Content (Join-Path $InstallDir 'VERSION') -Raw).Trim()
-    }
-
-    Add-ToUserPath $binDir
-    Register-InstalledApp -InstallDir $InstallDir -Version $versionLabel -Repo $Repo
-
-    if ($CocoaPods) {
-        $shim = (Join-Path $InstallDir 'share\cocoapods\xtool_cocoapods_windows.rb') -replace '\\', '/'
-        if (Test-Path $shim) {
-            [Environment]::SetEnvironmentVariable('RUBYOPT', "-r$shim", 'User')
-            Write-Ok "Configured RUBYOPT for CocoaPods Windows shim."
+        if ($versionLabel -eq 'local' -and (Test-Path (Join-Path $InstallDir 'VERSION'))) {
+            $versionLabel = (Get-Content (Join-Path $InstallDir 'VERSION') -Raw).Trim()
         }
-    }
 
-    Write-Host ''
-    Write-Step 'Running xtool doctor...'
-    & (Join-Path $binDir 'xtool.exe') doctor
-    Write-Host ''
+        $registering = $true
+        Add-ToUserPath $binDir
+        Register-InstalledApp -InstallDir $InstallDir -Version $versionLabel -Repo $Repo
+
+        if ($CocoaPods) {
+            $shim = (Join-Path $InstallDir 'share\cocoapods\xtool_cocoapods_windows.rb') -replace '\\', '/'
+            if (Test-Path $shim) {
+                [Environment]::SetEnvironmentVariable('RUBYOPT', "-r$shim", 'User')
+                Write-Ok "Configured RUBYOPT for CocoaPods Windows shim."
+            }
+        }
+
+    } catch {
+        if ($activated) { [IO.Directory]::Move($InstallDir,$stage) }
+        if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup,$InstallDir) }
+        if ($registering) {
+            $env:Path = $processPath
+            [Environment]::SetEnvironmentVariable('Path',$oldPath,'User')
+            if ($CocoaPods) { [Environment]::SetEnvironmentVariable('RUBYOPT',$oldRuby,'User') }
+            if (!$oldReg) { Remove-Item -LiteralPath $reg -ErrorAction SilentlyContinue }
+            else {
+                foreach ($prop in $oldReg.PSObject.Properties) {
+                    if ($prop.Name -notlike 'PS*') { Set-ItemProperty -LiteralPath $reg -Name $prop.Name -Value $prop.Value }
+                }
+            }
+        }
+        throw
+    }
+    if (Test-Path -LiteralPath $backup) { Write-Ok "Previous installation retained at $backup" }
+    if ($doctorExit) { throw 'CLI installed, but prerequisites are missing. Follow the fixes above, then run xtool setup and xtool doctor.' }
     Write-Host 'Installation complete!' -ForegroundColor Green
     Write-Host 'Open a new terminal and run `xtool setup` to sign in with your Apple ID and install the Darwin SDK from Xcode.xip.'
 } finally {
