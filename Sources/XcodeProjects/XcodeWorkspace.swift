@@ -65,15 +65,23 @@ public struct XcodeWorkspace: Hashable, Sendable {
     public var children: [Element]
     public var url: URL
 
+    private static func normalizedURL(_ url: URL) -> URL {
+        #if os(Windows)
+        url.standardizedFileURL
+        #else
+        url.standardizedFileURL.resolvingSymlinksInPath()
+        #endif
+    }
+
     public init(children: [Element], url: URL) {
         self.children = children
-        self.url = url.standardizedFileURL
+        self.url = Self.normalizedURL(url)
     }
 
     /// Returns a copy at a new workspace location.
     public func withURL(_ url: URL) -> Self {
         var copy = self
-        copy.url = url.standardizedFileURL
+        copy.url = Self.normalizedURL(url)
         return copy
     }
 }

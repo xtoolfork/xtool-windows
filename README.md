@@ -53,7 +53,7 @@ xtool dev vscode
 
 ## Сборка из исходников
 
-Нужны Swift 6.4.3 или новее, Visual Studio C++ Build Tools с Windows SDK, Git for Windows и Rust/Cargo (для локальной сборки Windows-библиотеки `rcodesign`). Bootstrap также устанавливает зафиксированные vcpkg-зависимости и применяет патчи к SwiftPM checkout-ам.
+Нужны Swift 6.4.3 или новее, Visual Studio C++ Build Tools с Windows SDK, Git for Windows и Rust/Cargo (для локальной сборки Windows-библиотеки `rcodesign`). Bootstrap устанавливает зафиксированные vcpkg-зависимости; пропатченные Swift-зависимости подтягиваются автоматически из форков, указанных в `Package.swift`.
 
 ```powershell
 git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git
@@ -62,7 +62,7 @@ Set-Location xtool-windows
 swift build -c release @XToolWinFlags
 ```
 
-Точку перед путём оставьте: она загружает переменные окружения в текущий PowerShell. Если Developer Mode и длинные пути ещё не включены, запустите PowerShell от администратора и используйте `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Для сборки и запуска тестов используйте `./Windows/build.ps1`. Локальная упаковка Release-сборки требует архивы SDK в `Windows/out/`; теговая публикация также требует заранее подготовленные входные артефакты.
+Точку перед путём оставьте: она загружает переменные окружения в текущий PowerShell. Если Developer Mode и длинные пути ещё не включены, запустите PowerShell от администратора и используйте `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Для сборки и запуска тестов используйте `./Windows/build.ps1`. Локальная упаковка Release-сборки (`./Windows/package.ps1`) требует архивы SDK в `Windows/out/`.
 
 ---
 
@@ -119,7 +119,7 @@ Run `xtool --help` for the CLI. Check the [Actions](https://github.com/unkwnunkw
 
 ## Build from source
 
-You need Swift 6.4.3 or newer, Visual Studio C++ Build Tools with the Windows SDK, Git for Windows, and Rust/Cargo (to build the Windows `rcodesign` library locally). Bootstrap installs the pinned vcpkg dependencies and applies patches to SwiftPM checkouts.
+You need Swift 6.4.3 or newer, Visual Studio C++ Build Tools with the Windows SDK, Git for Windows, and Rust/Cargo (to build the Windows `rcodesign` library locally). Bootstrap installs the pinned vcpkg dependencies; patched Swift dependencies are fetched automatically from the forks pinned in `Package.swift`.
 
 ```powershell
 git clone --branch windows-2.x https://github.com/unkwnunkw0/xtool-windows.git
@@ -128,7 +128,7 @@ Set-Location xtool-windows
 swift build -c release @XToolWinFlags
 ```
 
-Keep the dot before the script path: it loads environment variables into the current PowerShell session. If Developer Mode and long paths are not enabled, open PowerShell as Administrator and run `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Use `./Windows/build.ps1` to build and run tests. Packaging a local Release build requires SDK archives in `Windows/out/`; tag-based publication also requires prepared input artifacts.
+Keep the dot before the script path: it loads environment variables into the current PowerShell session. If Developer Mode and long paths are not enabled, open PowerShell as Administrator and run `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Use `./Windows/build.ps1` to build and run tests. Packaging a local Release build (`./Windows/package.ps1`) requires SDK archives in `Windows/out/`.
 
 ## Credits and license
 

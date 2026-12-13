@@ -60,17 +60,25 @@ try {
         foreach ($tool in 'actool','ibtool','momc','mapc','xcstringstool') {
             Copy-Item -LiteralPath $ResourceTools -Destination (Join-Path $unpacked.FullName "bin/$tool.exe") -Force
         }
+        $rtLicense = Join-Path (Split-Path (Split-Path (Split-Path $ResourceTools -Parent) -Parent) -Parent) 'LICENSE-sweetpad.md'
+        if (Test-Path -LiteralPath $rtLicense) {
+            Copy-Item -LiteralPath $rtLicense -Destination $share -Force
+        }
         tar.exe -czf $tarball -C $unpacked.FullName .
         if ($LASTEXITCODE) { throw 'Failed to repack the toolset' }
     }
     Copy-Item (Join-Path $PSScriptRoot 'cocoapods') (Join-Path $stage 'share') -Recurse
     git -C $repo describe --tags --always --dirty | Set-Content (Join-Path $stage 'VERSION') -Encoding ascii
-    @(
+    $thirdParty = @(
         '# Third-party components',
         'Swift runtime and Foundation (Apache-2.0 with Runtime Library Exception)',
         'Microsoft Visual C++ redistributable',
         'vcpkg libraries: libimobiledevice, libusbmuxd, libplist, OpenSSL, liblzma and zlib'
-    ) | Set-Content (Join-Path $stage 'THIRD-PARTY.md') -Encoding ascii
+    )
+    if ($ResourceTools) {
+        $thirdParty += 'actool/ibtool/momc/mapc/xcstringstool: SweetPad reimplementations (MIT OR Apache-2.0), see share/xtool/LICENSE-sweetpad.md'
+    }
+    $thirdParty | Set-Content (Join-Path $stage 'THIRD-PARTY.md') -Encoding ascii
     $pathBeforeSmoke = $env:Path
     try {
         $env:Path = "$env:SystemRoot/System32;$env:SystemRoot"

@@ -34,6 +34,14 @@ public struct XcodeProject: Equatable, Sendable {
         }
     }
 
+    private static func normalizedURL(_ url: URL) -> URL {
+        #if os(Windows)
+        url.standardizedFileURL
+        #else
+        url.standardizedFileURL.resolvingSymlinksInPath()
+        #endif
+    }
+
     public init(
         project: XCSchema.Project,
         url: URL,
@@ -41,7 +49,7 @@ public struct XcodeProject: Equatable, Sendable {
     ) {
         self.project = project
         self.format = format
-        self.url = url.standardizedFileURL
+        self.url = Self.normalizedURL(url)
     }
 
     /// Reads the project from the given `.xcodeproj` path.
@@ -49,7 +57,7 @@ public struct XcodeProject: Equatable, Sendable {
         guard url.pathExtension == "xcodeproj" else {
             throw Errors.notAnXcodeproj(url.path)
         }
-        let url = url.standardizedFileURL
+        let url = Self.normalizedURL(url)
         self.url = url
         let xcprojURL = url.appending(path: "project.xcproj")
         lazy var pbxprojURL = url.appending(path: "project.pbxproj")
@@ -78,7 +86,7 @@ public struct XcodeProject: Equatable, Sendable {
     /// Returns a copy at a new bundle location.
     public func withURL(_ url: URL) -> Self {
         var copy = self
-        copy.url = url.standardizedFileURL
+        copy.url = Self.normalizedURL(url)
         return copy
     }
 
