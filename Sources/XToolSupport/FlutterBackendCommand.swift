@@ -266,12 +266,20 @@ struct FlutterBackend {
             !key.uppercased().hasPrefix("FLUTTER_") || key.uppercased() == "FLUTTER_ROOT"
         }
         #if os(Windows)
-        // swift-build's script phase PATH omits System32; flutter_tools needs `where.exe` from it.
+        // swift-build's script phase PATH omits System32 and Git; flutter_tools needs `where.exe`,
+        // `powershell.exe`, and `git.exe` on PATH.
         let systemRoot = toolEnvironment.first { $0.key.uppercased() == "SYSTEMROOT" }?.value ?? #"C:\Windows"#
+        let programFiles = toolEnvironment.first { $0.key.uppercased() == "PROGRAMFILES" }?.value ?? #"C:\Program Files"#
         let pathKey = toolEnvironment.keys.first { $0.uppercased() == "PATH" } ?? "Path"
         let currentPath = toolEnvironment[pathKey] ?? ""
-        let requiredDirs = ["\(systemRoot)\\System32", systemRoot]
-        let missingDirs = requiredDirs.filter { dir in
+        let candidateDirs = [
+            "\(systemRoot)\\System32",
+            "\(systemRoot)\\System32\\WindowsPowerShell\\v1.0",
+            systemRoot,
+            "\(programFiles)\\Git\\cmd",
+            "\(programFiles)\\Git\\bin",
+        ].filter { FileManager.default.fileExists(atPath: $0) }
+        let missingDirs = candidateDirs.filter { dir in
             !currentPath.split(separator: ";").contains { $0.caseInsensitiveCompare(dir) == .orderedSame }
         }
         if !missingDirs.isEmpty {
