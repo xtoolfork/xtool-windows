@@ -43,3 +43,9 @@ foreach ($source in @(
     Write-Output "$archive ($hash)"
 }
 
+$sourceArchive = Join-Path $out 'swift-idevice-source.zip'
+git -C $IDeviceRoot archive --format=zip "--output=$sourceArchive" HEAD Package.swift Sources LICENSE
+if ($LASTEXITCODE) { throw 'Unable to create the swift-idevice Swift source archive' }
+$hash = (Get-FileHash $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  swift-idevice-source.zip" | Set-Content "$sourceArchive.sha256" -Encoding ascii
+

@@ -34,7 +34,7 @@ param(
     $developerPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
     $longPaths = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
     if ($ConfigureWindows) {
-        New-Item -Path $developerPath -Force | Out-Null
+        if (!(Test-Path $developerPath)) { New-Item -Path $developerPath | Out-Null }
         New-ItemProperty -Path $developerPath -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
         New-ItemProperty -Path $longPaths -Name LongPathsEnabled -PropertyType DWord -Value 1 -Force | Out-Null
     }
