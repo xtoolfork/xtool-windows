@@ -2,7 +2,16 @@
 
 xtool is a cross-platform replacement for Xcode (including build system, provisioning, deployment).
 
-The `xtool` CLI supports macOS, Linux, WSL. The lower-level XKit (provisioning and device interaction) library additionally supports iOS.
+This fork targets native Windows x64. Keep Windows changes under #if os(Windows) in Swift.
+XKit handles provisioning and device interaction. XToolSupport implements CLI commands.
+
+## Windows development
+
+- Use PowerShell from the checkout root. Run `. .\Windows\bootstrap.ps1` to initialize MSVC, SDK, vcpkg and Swift flags in the current shell.
+- Run `swift build --build-tests @XToolWinFlags` then `& .\.build\out\Products\Debug-windows-x86_64\XToolTests-test-runner.exe --testing-library swift-testing`. Check both exit codes. The wrapper `.\Windows\build.ps1` runs both.
+- Use `.\Windows\build.ps1 -Release` for release builds. Package with `.\Windows\package.ps1 -Assets <directory>` using the pinned inputs in ci.yml.
+- SwiftPM fetches pinned forks and binary bundles. Keep local Packages overrides and Package.resolved out of commits. Verify CI on a clean checkout.
+- See skills/xtool/SKILL.md for device commands. Keep credentials and pairing records out of logs.
 
 ## Development
 

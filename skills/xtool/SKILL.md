@@ -8,6 +8,16 @@ description: Build and run Apple apps faster with xtool
 
 Run `xtool --help` to view the full command line interface.
 
+## Native Windows and iOS 17+ devices
+
+Run `xtool doctor` and `xtool devices` first. Use `xtool setup` for a missing SDK and `xtool pair --help` for Wi-Fi pairing. Confirm the target UDID when multiple phones are connected.
+
+- Use `xtool control screenshot --help` to select an output file. Inspect the screenshot before choosing coordinates.
+- `xtool control tap 0.5 0.9` taps near the bottom center. `xtool control swipe 0.5 0.8 0.5 0.2` swipes up. Coordinates are fractions from the top left.
+- `xtool control type "Hello"` enters ASCII into the focused field. Use `xtool control button --help` for hardware buttons.
+- Each control command opens a session. Check the resulting screen before retrying an action. Stop for device trust or developer approval.
+- Keep build output in a local log and return the first actionable errors. Limit device logs to the relevant app and time window.
+
 # Supported projects
 
 An xtool project should declare an `xtool.yml` at the top level. At minimum, it should have contents `version: 1`.
