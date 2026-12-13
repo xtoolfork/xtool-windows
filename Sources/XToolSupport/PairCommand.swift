@@ -44,7 +44,7 @@ struct PairCommand: AsyncParsableCommand {
 
     private static func readPIN() -> String? {
         print("PIN shown on the device: ", terminator: "")
-        fflush(stdout)
+        fflush(nil)
         return readLine(strippingNewline: true)
     }
 
