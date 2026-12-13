@@ -22,10 +22,18 @@ public struct DeveloperServicesAddDeviceOperation: DeveloperServicesOperation {
             )))
         )
 
-        // we get a 409 CONFLICT if the device was already registered.
-        // handle this by returning gracefully.
-        if (try? response.conflict) != nil {
-            return
+        // A conflict can also mean registration failed. Only accept it if
+        // the same device is already enabled in the current team.
+        if case .conflict = response {
+            let devices = try await context.developerAPIClient.devicesGetCollection(
+                query: .init(filter_lbrack_udid_rbrack_: [targetDevice.udid])
+            ).ok.body.json
+            if devices.data.contains(where: {
+                $0.attributes?.udid?.caseInsensitiveCompare(targetDevice.udid) == .orderedSame
+                    && $0.attributes?.status?.value1 == .enabled
+            }) {
+                return
+            }
         }
 
         // otherwise, we should get a 201 CREATED to indicate that the device
