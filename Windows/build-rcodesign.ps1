@@ -1,7 +1,11 @@
 [CmdletBinding()]
 param([switch]$Force)
 $ErrorActionPreference = 'Stop'
-Push-Location (Join-Path $PSScriptRoot '../Packages/swift-rcodesign')
+$checkout = Join-Path $PSScriptRoot '../Packages/swift-rcodesign'
+if (!(Test-Path -LiteralPath "$checkout/Cargo.toml")) {
+    throw 'Local Rust builds require the swift-rcodesign checkout in Packages. Run swift package edit swift-rcodesign first.'
+}
+Push-Location $checkout
 try {
     $bundle = Join-Path (Get-Location).Path 'out/RCodesignBinary.artifactbundle'
     $library = Join-Path $bundle 'x86_64-unknown-windows-msvc/rcodesign_ffi.lib'

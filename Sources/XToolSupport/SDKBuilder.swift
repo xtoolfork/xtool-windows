@@ -159,7 +159,7 @@ struct SDKBuilder {
     private static var tar: Executable { .name("tar") }
     #endif
 
-    /// A tarball shipped with xtool (`<bin>/../share/xtool/<name>`, see Windows/package.sh), used
+    /// A tarball shipped with xtool (`<bin>/../share/xtool/<name>`, see Windows/package.ps1), used
     /// instead of downloading it: the Windows toolset and macros server aren't published upstream.
     private static func bundledTarball(named name: String) -> String? {
         #if os(Windows)
@@ -330,7 +330,7 @@ struct SDKBuilder {
         let toolsetDir = output.appendingPathComponent("toolset")
 
         #if os(Windows)
-        // A Windows build of the server (see Windows/build-oam.sh); until OpenAppleMacros
+        // A Windows build of the server (see Windows/build-oam.ps1); until OpenAppleMacros
         // publishes one, pass it with XTL_OAM_TARBALL.
         let platform = "windows-"
         let server = "OpenAppleMacrosServer.exe"

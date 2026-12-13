@@ -3,6 +3,9 @@ param([string]$IDeviceRoot)
 $ErrorActionPreference = 'Stop'
 if (!$IDeviceRoot) { $IDeviceRoot = Join-Path $PSScriptRoot '../../swift-idevice' }
 . (Join-Path $PSScriptRoot 'bootstrap.ps1')
+if ($env:XTOOL_RCODESIGN_LOCAL -ne '1') {
+    & (Join-Path $PSScriptRoot 'build-rcodesign.ps1')
+}
 $triple = 'x86_64-pc-windows-msvc'
 $swiftTriple = 'x86_64-unknown-windows-msvc'
 $IDeviceRoot = (Resolve-Path $IDeviceRoot).Path

@@ -51,7 +51,9 @@ try {
     }
     Get-ChildItem $products | Where-Object { $_.Extension -in '.bundle','.resources' } |
         Copy-Item -Destination $bin -Recurse
-    Copy-Item (Join-Path $Assets '*.tar.gz') $share
+    foreach ($asset in 'toolset-windows-x86_64.tar.gz','OpenAppleMacrosServer-windows-x86_64.tar.gz') {
+        Copy-Item -LiteralPath (Join-Path $Assets $asset) -Destination $share
+    }
     if ($ResourceTools) {
         $unpacked = New-Item -ItemType Directory (Join-Path $work.FullName 'toolset')
         $tarball = Join-Path $share 'toolset-windows-x86_64.tar.gz'
@@ -84,6 +86,7 @@ try {
         $env:Path = "$env:SystemRoot/System32;$env:SystemRoot"
         & (Join-Path $bin 'xtool.exe') --version
         if ($LASTEXITCODE) { throw 'Packaged xtool cannot start' }
+        $env:Path = $pathBeforeSmoke
         & (Join-Path $bin 'xtool.exe') doctor
         # doctor reports missing iOS development prerequisites on a clean runner.
         if ($LASTEXITCODE -notin 0,1) { throw "Packaged doctor failed to run: $LASTEXITCODE" }
