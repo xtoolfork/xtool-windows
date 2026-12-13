@@ -4,7 +4,7 @@
 
 **Native iOS development on Windows — no WSL, no Mac.**
 
-[![Windows CI](https://github.com/xtoolfork/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/xtoolfork/xtool-windows/actions/workflows/windows.yml)
+[![CI](https://github.com/xtoolfork/xtool-windows/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xtoolfork/xtool-windows/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/xtoolfork/xtool-windows?include_prereleases&label=release)](https://github.com/xtoolfork/xtool-windows/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
