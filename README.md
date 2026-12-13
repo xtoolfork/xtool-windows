@@ -1,126 +1,63 @@
+<div align="center">
+
 # xtool-windows
 
-**Русский** · [English](#english)
+**Native iOS development on Windows — no WSL, no Mac.**
 
-Нативный порт и дистрибутив **[xtool-org/xtool](https://github.com/xtool-org/xtool)** 2.x для Windows 10/11 x64. Собирайте, подписывайте, запускайте и отлаживайте приложения для iOS на Windows — без WSL и Mac. Для запуска и отладки нужен физический iPhone или iPad; симулятор iOS доступен только на macOS.
+[![Windows CI](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml)
+[![Release](https://img.shields.io/github/v/release/unkwnunkw0/xtool-windows?include_prereleases&label=release)](https://github.com/unkwnunkw0/xtool-windows/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
-> [!IMPORTANT]
-> Порт основан на экспериментальной архитектуре xtool 2.x. Проект активно развивается; совместимость отдельных функций зависит от версии iOS, Xcode SDK и внешних инструментов.
+**English** · [Русский](README.ru.md)
 
-## Возможности
-
-- Сборка SwiftPM-пакетов, проектов Xcode (`.xcodeproj`) и рабочих областей (`.xcworkspace`) в приложения для iOS ARM64.
-- Ресурсы и расширения: asset catalogs, storyboards, XIB, Core Data, String Catalogs, виджеты и другие расширения; для сборки соответствующих ресурсов в дистрибутиве должны быть инструменты SDK.
-- Подпись и provisioning через Apple ID (`xtool auth`) и `rcodesign`.
-- Установка, запуск, логи и отчёты о сбоях на подключённом устройстве; USB и Wi-Fi-сопряжение (`xtool pair`).
-- Отладка через LLDB и VS Code (`xtool dev run --debug`, `xtool dev vscode`), тесты XCTest/XCUITest и повторная сборка с перезапуском (`--live`).
-- Загрузка подписанной сборки в App Store Connect (`xtool dev upload`) при наличии платной команды и API-ключа.
-- Поддержка CocoaPods, React Native и Flutter; для ряда сценариев требуются дополнительные инструменты и настройки.
-
-## Быстрая установка (одной командой)
-
-Откройте PowerShell и выполните:
-
-```powershell
-irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
-```
-
-Скрипт сам проверит и доустановит зависимости через `winget` (Swift 6.4+, VS C++ Build Tools, Git for Windows, Apple Devices), включит Developer Mode и Long Paths, скачает свежий `xtool-windows-x64.zip` с проверкой SHA-256, пропишет `xtool` (и алиас `xtoolw`) в `PATH`, зарегистрирует **xtool for Windows** в «Установленных приложениях» Windows (с чистым удалением через `uninstall.ps1`) и запустит `xtool doctor`. После этого скачайте `Xcode.xip` из [Apple Developer Downloads](https://developer.apple.com/download/all/) и выполните `xtool setup`.
-
-### Ручная установка из ZIP
-
-1. Установите Swift for Windows 6.4+, Visual Studio C++ Build Tools с Windows SDK, Git for Windows и Apple Devices из Microsoft Store либо iTunes. Включите Developer Mode и поддержку длинных путей.
-2. Скачайте `xtool-windows-x64.zip` и `xtool-windows-x64.zip.sha256` со [страницы релизов](https://github.com/unkwnunkw0/xtool-windows/releases).
-3. Проверьте SHA-256, распакуйте ZIP и добавьте папку `bin` в `PATH`.
-4. Скачайте `Xcode.xip` из [Apple Developer Downloads](https://developer.apple.com/download/all/), затем выполните:
-
-```powershell
-Get-FileHash .\xtool-windows-x64.zip -Algorithm SHA256
-xtool doctor
-xtool setup
-```
-
-`xtool doctor` показывает обнаруженные проблемы и подсказки. `xtool setup` настраивает Apple ID и SDK из загруженного `Xcode.xip`. Соблюдайте условия Apple для загрузки и использования Xcode.
-
-## Первое приложение
-
-Подключите и разблокируйте устройство, подтвердите доверие этому компьютеру, затем:
-
-```powershell
-xtool new HelloApp
-Set-Location HelloApp
-xtool dev run --launch
-```
-
-Для настройки отладки в VS Code:
-
-```powershell
-xtool dev build
-xtool dev vscode
-```
-
-Список команд: `xtool --help`. Состояние автоматических проверок видно во вкладке [Actions](https://github.com/unkwnunkw0/xtool-windows/actions).
-
-## Сборка из исходников
-
-Нужны Swift 6.4.3 или новее, Visual Studio C++ Build Tools с Windows SDK и Git for Windows (Rust/Cargo не требуется — готовые бинарники `rcodesign` и `swift-idevice` скачиваются автоматически). Bootstrap устанавливает зафиксированные vcpkg-зависимости; пропатченные Swift-зависимости подтягиваются автоматически из форков, указанных в `Package.swift`.
-
-```powershell
-git clone https://github.com/unkwnunkw0/xtool-windows.git
-Set-Location xtool-windows
-. .\Windows\bootstrap.ps1
-swift build -c release @XToolWinFlags
-```
-
-Точку перед путём оставьте: она загружает переменные окружения в текущий PowerShell. Если Developer Mode и длинные пути ещё не включены, запустите PowerShell от администратора и используйте `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Для сборки и запуска тестов используйте `./Windows/build.ps1`. Локальная упаковка Release-сборки (`./Windows/package.ps1`) требует архивы SDK в `Windows/out/`.
+</div>
 
 ---
 
-## English
-
-Native Windows port and distribution of **[xtool-org/xtool](https://github.com/xtool-org/xtool)** 2.x for Windows 10/11 x64. Build, sign, run, and debug iOS apps on Windows without WSL or a Mac. A physical iPhone or iPad is required to run and debug apps; the iOS Simulator requires macOS.
+Native Windows 10/11 (x64) port and extended distribution of **[xtool-org/xtool](https://github.com/xtool-org/xtool)** 2.x.  
+Build, sign, install, debug, test, and upload iOS apps directly on Windows using Apple's `swift-build` engine and a real iPhone or iPad.
 
 > [!IMPORTANT]
-> This port follows the experimental xtool 2.x architecture and is under active development. Feature compatibility depends on the iOS and Xcode SDK versions and external tools.
+> Based on the experimental `xtool` 2.x architecture. A physical iOS device is required for running and debugging — the iOS Simulator is only available on macOS.
 
-## Features
+## Quick Install (One Command)
 
-- Build SwiftPM packages, Xcode projects (`.xcodeproj`), and workspaces (`.xcworkspace`) into ARM64 iOS apps.
-- Build resources and extensions: asset catalogs, storyboards, XIBs, Core Data, String Catalogs, widgets, and other extensions. The matching SDK resource tools must be present in the distribution to compile these resources.
-- Sign and provision apps with an Apple ID (`xtool auth`) and `rcodesign`.
-- Install and launch apps, stream logs, retrieve crash reports, and pair with devices over USB or Wi-Fi (`xtool pair`).
-- Debug with LLDB and VS Code (`xtool dev run --debug`, `xtool dev vscode`), run XCTest/XCUITest, and rebuild/relaunch on changes (`--live`).
-- Upload signed builds to App Store Connect (`xtool dev upload`) with a paid team and API key.
-- CocoaPods, React Native, and Flutter support; some workflows require additional tools and configuration.
-
-## Quick install (one command)
-
-Open PowerShell and run:
+Open **PowerShell** and run:
 
 ```powershell
 irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
 ```
 
-The installer checks and installs missing prerequisites via `winget` (Swift 6.4+, VS C++ Build Tools, Git for Windows, Apple Devices), enables Developer Mode and Long Paths, downloads and SHA-256-verifies the latest `xtool-windows-x64.zip`, adds `xtool` (and `xtoolw`) to your `PATH`, registers **xtool for Windows** in Windows Installed Apps (with `uninstall.ps1`), and runs `xtool doctor`. Then download `Xcode.xip` from [Apple Developer Downloads](https://developer.apple.com/download/all/) and run `xtool setup`.
+The installer automatically:
+- installs missing prerequisites via `winget` (Swift 6.4+, Visual Studio C++ Build Tools, Git for Windows, Apple Devices);
+- enables **Developer Mode** and **Long Paths** (one UAC prompt if not already enabled);
+- downloads and SHA-256-verifies the latest `xtool-windows-x64.zip` into `%LOCALAPPDATA%\xtool`;
+- adds `xtool` (and alias `xtoolw`) to your user `PATH` and registers **xtool for Windows** in Windows Installed Apps (with a clean `uninstall.ps1`);
+- runs `xtool doctor` to verify the environment.
 
-### Manual ZIP install
+Optional flags when invoking `Windows/install.ps1` directly: `-CocoaPods`, `-ReactNative`, `-SkipPrereqs`, `-Yes`, `-Bundle <path-to-zip>`.
 
-1. Install Swift for Windows 6.4+, Visual Studio C++ Build Tools with the Windows SDK, Git for Windows, and Apple Devices from the Microsoft Store or iTunes. Enable Developer Mode and long paths.
-2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from the [releases page](https://github.com/unkwnunkw0/xtool-windows/releases).
-3. Verify the SHA-256, extract the ZIP, and add its `bin` directory to `PATH`.
-4. Download `Xcode.xip` from [Apple Developer Downloads](https://developer.apple.com/download/all/) and run:
+### Manual ZIP Install
+
+1. Install **Swift 6.4+**, **Visual Studio C++ Build Tools** (with Windows SDK), **Git for Windows**, and **Apple Devices** (Microsoft Store) or iTunes. Enable Developer Mode and Long Paths.
+2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from [Releases](https://github.com/unkwnunkw0/xtool-windows/releases).
+3. Verify the checksum, extract the archive, and add its `bin` folder to `PATH`:
 
 ```powershell
 Get-FileHash .\xtool-windows-x64.zip -Algorithm SHA256
 xtool doctor
+```
+
+## First-Time Setup & First App
+
+1. Download `Xcode.xip` from [Apple Developer Downloads](https://developer.apple.com/download/all/) (subject to Apple's terms).
+2. Run setup to sign in with your Apple ID and install the Darwin SDK:
+
+```powershell
 xtool setup
 ```
 
-`xtool doctor` reports missing components and suggestions. `xtool setup` configures Apple ID access and installs the SDK from the downloaded `Xcode.xip`. Follow Apple's terms for downloading and using Xcode.
-
-## Build your first app
-
-Connect and unlock your device, trust this computer, then run:
+3. Connect and unlock your iPhone/iPad (trust this computer), then create and run your first app:
 
 ```powershell
 xtool new HelloApp
@@ -128,18 +65,54 @@ Set-Location HelloApp
 xtool dev run --launch
 ```
 
-To configure VS Code debugging:
+4. Set up one-key **F5 debugging in VS Code** (`lldb-dap`):
 
 ```powershell
 xtool dev build
 xtool dev vscode
 ```
 
-Run `xtool --help` for the CLI. Check the [Actions](https://github.com/unkwnunkw0/xtool-windows/actions) tab for current automated checks.
+## Features
 
-## Build from source
+- **Native Build System:** Compiles SwiftPM packages (`Package.swift`), Xcode projects (`.xcodeproj`), and workspaces (`.xcworkspace`) into `arm64` iOS apps via Apple's `swift-build` and a patched `ld64.lld` linker.
+- **Resources, Extensions & Macros:** Compiles `.xcassets`, `.storyboard`/`.xib`, `.xcdatamodeld` (Core Data), and `.xcstrings` (String Catalogs); supports App Extensions, Widgets, ExtensionKit, App Clips, and SwiftData/Foundation macros.
+- **Automatic Signing & Provisioning:** Free or paid Apple ID authentication (`xtool auth`), automatic certificate/App ID/capability/profile provisioning, and bundle signing via `rcodesign`.
+- **iOS 17+ CoreDevice Tooling (enabled by default):**
+  - USB & Wi-Fi (`xtool pair`) launch and `lldb` debugging (`xtool dev run --debug`, `xtool dev vscode`).
+  - Device `dyld` shared-cache symbol download (`xtool symbols`) for faster `lldb` startup and full system frames.
+  - Live device log streaming (`xtool logs`) and symbolicated crash reports (`xtool crashes --pull`).
+  - On-device `XCTest` / `XCUITest` execution (`xtool dev test`) and rebuild-on-save (`xtool dev run --live`).
+  - Screen capture & HID input over CoreDevice with no on-device agent (`xtool control screenshot | tap | swipe | type | button`).
+- **TestFlight / App Store Connect Upload:** Direct `.ipa` upload via App Store Connect API (`xtool dev upload`) with no Transporter or `altool`.
+- **Cross-Platform Frameworks:** Native Windows shims and build backends for **CocoaPods**, **React Native** (including Hermes), and **Flutter** (Debug JIT and Release/Profile AOT via `XTOOL_GEN_SNAPSHOT`).
 
-You need Swift 6.4.3 or newer, Visual Studio C++ Build Tools with the Windows SDK, and Git for Windows (Rust/Cargo is not required — prebuilt `rcodesign` and `swift-idevice` binaries are fetched automatically). Bootstrap installs the pinned vcpkg dependencies; patched Swift dependencies are fetched automatically from the forks pinned in `Package.swift`.
+## CLI Reference
+
+| Group | Command | Description |
+|---|---|---|
+| **Setup** | `xtool doctor` | Check prerequisites and print exact fix commands |
+| | `xtool setup` | Sign in and install the Darwin SDK from `Xcode.xip` |
+| | `xtool auth` / `xtool sdk` | Manage Apple ID / API key auth and Darwin SDK |
+| **Dev** | `xtool new <Name>` | Create a new SwiftPM iOS app project |
+| | `xtool dev build [--sign] [--ipa]` | Build `.app` or signed `.ipa` |
+| | `xtool dev run [--launch \| --debug \| --live]` | Build, sign, install, and run/debug on device |
+| | `xtool dev test` | Build and run `XCTest` / `XCUITest` on device |
+| | `xtool dev upload` | Build, sign for distribution, and upload to TestFlight |
+| | `xtool dev vscode` | Generate `.vscode/tasks.json` and `launch.json` for F5 debugging |
+| | `xtool dev build-server` | BSP build server for `sourcekit-lsp` |
+| | `xtool ds` | Manage Apple Developer teams, certificates, IDs, profiles |
+| **Device** | `xtool devices` / `xtool apps` | List connected devices and installed apps |
+| | `xtool install` / `uninstall` / `launch` | Install, remove, or launch apps |
+| | `xtool pair` / `xtool symbols` | Pair for Wi-Fi debugging; fetch device system symbols |
+| | `xtool logs` / `xtool crashes` | Stream live logs; pull and symbolicate crash reports |
+| | `xtool control` | Screenshots, taps, swipes, typing, hardware buttons (iOS 17+) |
+
+Run `xtool --help` or `xtool help <subcommand>` for full options.
+
+## Building from Source
+
+Prerequisites: **Swift 6.4.3+**, **Visual Studio C++ Build Tools** (with Windows SDK), and **Git for Windows**.  
+Rust/Cargo is **not** required — prebuilt `rcodesign` and `swift-idevice` Windows binaries are fetched automatically by SwiftPM.
 
 ```powershell
 git clone https://github.com/unkwnunkw0/xtool-windows.git
@@ -148,8 +121,13 @@ Set-Location xtool-windows
 swift build -c release @XToolWinFlags
 ```
 
-Keep the dot before the script path: it loads environment variables into the current PowerShell session. If Developer Mode and long paths are not enabled, open PowerShell as Administrator and run `. .\Windows\bootstrap.ps1 -ConfigureWindows`. Use `./Windows/build.ps1` to build and run tests. Packaging a local Release build (`./Windows/package.ps1`) requires SDK archives in `Windows/out/`.
+> Keep the leading `.` when calling `bootstrap.ps1` so environment variables and `@XToolWinFlags` stay in your current PowerShell session.  
+> Pass `-ConfigureWindows` from an elevated PowerShell if Developer Mode or Long Paths are not yet enabled.
 
-## Credits and license
+- **Build & run unit tests:** `./Windows/build.ps1`
+- **Package a self-contained ZIP:** `./Windows/package.ps1` (requires Darwin toolset and OpenAppleMacrosServer archives in `Windows/out/`, available in the `windows-inputs-1` release).
 
-Originally created by [Kabir Oberai](https://github.com/kabiroberai) and contributors at **[xtool-org/xtool](https://github.com/xtool-org/xtool)**. Released under the [MIT License](LICENSE.md).
+## Credits & License
+
+Originally created by [Kabir Oberai](https://github.com/kabiroberai) and contributors at **[xtool-org/xtool](https://github.com/xtool-org/xtool)**.  
+Released under the [MIT License](LICENSE.md).

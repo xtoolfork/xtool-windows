@@ -1,0 +1,133 @@
+<div align="center">
+
+# xtool-windows
+
+**Нативная разработка под iOS на Windows — без WSL и без Mac.**
+
+[![Windows CI](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml)
+[![Release](https://img.shields.io/github/v/release/unkwnunkw0/xtool-windows?include_prereleases&label=release)](https://github.com/unkwnunkw0/xtool-windows/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+
+[English](README.md) · **Русский**
+
+</div>
+
+---
+
+Нативный порт и расширенный дистрибутив **[xtool-org/xtool](https://github.com/xtool-org/xtool)** 2.x для Windows 10/11 (x64).  
+Собирайте, подписывайте, устанавливайте, отлаживайте, тестируйте и загружайте iOS-приложения в TestFlight прямо с Windows на базе официального движка `swift-build` от Apple и реального iPhone или iPad.
+
+> [!IMPORTANT]
+> Проект основан на экспериментальной архитектуре `xtool` 2.x. Для запуска и отладки требуется физическое устройство iOS — симулятор iOS доступен только на macOS.
+
+## Быстрая установка (одной командой)
+
+Откройте **PowerShell** и выполните:
+
+```powershell
+irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
+```
+
+Установщик автоматически:
+- проверит и доустановит недостающие зависимости через `winget` (Swift 6.4+, Visual Studio C++ Build Tools, Git for Windows, Apple Devices);
+- включит **Developer Mode** и **Long Paths** (один UAC-запрос, если ещё не включены);
+- скачает последний `xtool-windows-x64.zip`, сверит **SHA-256** и распакует в `%LOCALAPPDATA%\xtool`;
+- добавит `xtool` (и алиас `xtoolw`) в пользовательский `PATH` и зарегистрирует **xtool for Windows** в «Установленных приложениях» Windows (с чистым удалением через `uninstall.ps1`);
+- запустит `xtool doctor` для проверки окружения.
+
+При прямом запуске `Windows/install.ps1` доступны флаги: `-CocoaPods`, `-ReactNative`, `-SkipPrereqs`, `-Yes`, `-Bundle <путь-к-zip>`.
+
+### Ручная установка из ZIP
+
+1. Установите **Swift 6.4+**, **Visual Studio C++ Build Tools** (с Windows SDK), **Git for Windows** и **Apple Devices** (Microsoft Store) либо iTunes. Включите Developer Mode и длинные пути.
+2. Скачайте `xtool-windows-x64.zip` и `xtool-windows-x64.zip.sha256` со страницы [Releases](https://github.com/unkwnunkw0/xtool-windows/releases).
+3. Проверьте хеш, распакуйте архив и добавьте папку `bin` в `PATH`:
+
+```powershell
+Get-FileHash .\xtool-windows-x64.zip -Algorithm SHA256
+xtool doctor
+```
+
+## Первичная настройка и первое приложение
+
+1. Скачайте `Xcode.xip` из [Apple Developer Downloads](https://developer.apple.com/download/all/) (с соблюдением условий Apple).
+2. Войдите в Apple ID и установите Darwin SDK:
+
+```powershell
+xtool setup
+```
+
+3. Подключите и разблокируйте iPhone/iPad (подтвердите доверие компьютеру), затем создайте и запустите первое приложение:
+
+```powershell
+xtool new HelloApp
+Set-Location HelloApp
+xtool dev run --launch
+```
+
+4. Настройте **отладку по F5 в VS Code** (`lldb-dap`):
+
+```powershell
+xtool dev build
+xtool dev vscode
+```
+
+## Возможности
+
+- **Нативная система сборки:** компилирует SwiftPM-пакеты (`Package.swift`), проекты Xcode (`.xcodeproj`) и рабочие области (`.xcworkspace`) в `arm64` iOS-приложения через официальный `swift-build` и пропатченный линкер `ld64.lld`.
+- **Ресурсы, расширения и макросы:** компилирует `.xcassets`, `.storyboard`/`.xib`, `.xcdatamodeld` (Core Data) и `.xcstrings` (String Catalogs); поддерживает App Extensions, виджеты, ExtensionKit, App Clips и макросы SwiftData/Foundation.
+- **Автоматическая подпись и provisioning:** вход через бесплатный или платный Apple ID (`xtool auth`), автоматический выпуск сертификатов, App ID, capabilities и профилей, подпись бандлов через `rcodesign`.
+- **Инструменты для iOS 17+ CoreDevice (включены по умолчанию):**
+  - запуск и пошаговая отладка `lldb` по USB и Wi-Fi (`xtool pair`, `xtool dev run --debug`, `xtool dev vscode`);
+  - выгрузка системных символов `dyld` shared cache с устройства (`xtool symbols`) для быстрого старта `lldb` и полных системных стектрейсов;
+  - стрим живых логов (`xtool logs`) и скачивание символизированных краш-репортов (`xtool crashes --pull`);
+  - запуск `XCTest` / `XCUITest` на устройстве (`xtool dev test`) и авто-пересборка при сохранении (`xtool dev run --live`);
+  - скриншоты и HID-управление экраном через CoreDevice без агентов на телефоне (`xtool control screenshot | tap | swipe | type | button`).
+- **Загрузка в TestFlight / App Store Connect:** прямой аплоад `.ipa` через официальный App Store Connect API (`xtool dev upload`) без Transporter и `altool`.
+- **Кроссплатформенные фреймворки:** нативные Windows-шимы и бэкенды сборки для **CocoaPods**, **React Native** (включая Hermes) и **Flutter** (Debug JIT и Release/Profile AOT через `XTOOL_GEN_SNAPSHOT`).
+
+## Основные команды CLI
+
+| Группа | Команда | Назначение |
+|---|---|---|
+| **Настройка** | `xtool doctor` | Проверка окружения и точные команды исправления |
+| | `xtool setup` | Вход в Apple ID и установка Darwin SDK из `Xcode.xip` |
+| | `xtool auth` / `xtool sdk` | Управление авторизацией и Darwin SDK |
+| **Разработка** | `xtool new <Name>` | Создание нового SwiftPM iOS-проекта |
+| | `xtool dev build [--sign] [--ipa]` | Сборка `.app` или подписанного `.ipa` |
+| | `xtool dev run [--launch \| --debug \| --live]` | Сборка, подпись, установка и запуск/отладка на iPhone |
+| | `xtool dev test` | Сборка и прогон `XCTest` / `XCUITest` на устройстве |
+| | `xtool dev upload` | Release-сборка, distribution-подпись и загрузка в TestFlight |
+| | `xtool dev vscode` | Генерация `.vscode/tasks.json` и `launch.json` для F5 |
+| | `xtool dev build-server` | BSP build server для `sourcekit-lsp` |
+| | `xtool ds` | Управление командами, сертификатами, App ID и профилями |
+| **Устройство** | `xtool devices` / `xtool apps` | Список подключённых устройств и установленных приложений |
+| | `xtool install` / `uninstall` / `launch` | Установка, удаление и запуск приложений |
+| | `xtool pair` / `xtool symbols` | Пейринг для Wi-Fi отладки; выгрузка системных символов |
+| | `xtool logs` / `xtool crashes` | Стрим живых логов; скачивание и символизация крашей |
+| | `xtool control` | Скриншоты, тапы, свайпы, ввод текста и аппаратные кнопки (iOS 17+) |
+
+Полный список опций: `xtool --help` и `xtool help <команда>`.
+
+## Сборка из исходников
+
+Нужны: **Swift 6.4.3+**, **Visual Studio C++ Build Tools** (с Windows SDK) и **Git for Windows**.  
+Rust/Cargo **не требуется** — готовые бинарники `rcodesign` и `swift-idevice` для Windows скачиваются автоматически через SwiftPM.
+
+```powershell
+git clone https://github.com/unkwnunkw0/xtool-windows.git
+Set-Location xtool-windows
+. .\Windows\bootstrap.ps1
+swift build -c release @XToolWinFlags
+```
+
+> Оставьте точку перед `bootstrap.ps1`, чтобы переменные окружения и `@XToolWinFlags` остались в текущей сессии PowerShell.  
+> Если Developer Mode или длинные пути ещё не включены, запустите PowerShell от администратора с флагом `-ConfigureWindows`.
+
+- **Сборка и запуск юнит-тестов:** `./Windows/build.ps1`
+- **Упаковка автономного ZIP:** `./Windows/package.ps1` (требуются архивы Darwin toolset и OpenAppleMacrosServer в `Windows/out/`, доступны в релизе `windows-inputs-1`).
+
+## Благодарности и лицензия
+
+Оригинальный проект создан [Kabir Oberai](https://github.com/kabiroberai) и контрибьюторами **[xtool-org/xtool](https://github.com/xtool-org/xtool)**.  
+Распространяется под лицензией [MIT](LICENSE.md).
