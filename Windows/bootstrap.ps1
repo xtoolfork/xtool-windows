@@ -101,6 +101,9 @@ param(
         Where-Object { $_ } | Select-Object -Unique) -join ';'
 } $VcpkgRoot $ToolsRoot $ConfigureWindows
 
+# swift-build uses SwiftDriver, not SwiftDriverExecution. Skip the latter's
+# release/6.4.x dependency so swift-build can pin our Windows llbuild revision.
+$env:SWIFT_DRIVER_LLBUILD_FWK = '1'
 $XToolWinFlags = @(
     '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH',
     '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH',
