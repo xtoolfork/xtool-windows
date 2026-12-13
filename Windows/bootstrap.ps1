@@ -133,6 +133,3 @@ if ($BinaryAssets) {
     & (Join-Path $PSScriptRoot 'build-rcodesign.ps1')
 }
 
-& (Join-Path $PSScriptRoot 'apply-patches.ps1')
-
-

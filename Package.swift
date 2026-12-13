@@ -3,6 +3,41 @@
 import CompilerPluginSupport
 import PackageDescription
 
+#if os(Windows)
+let platformDependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/unkwnunkw0/xtool-core.git", revision: "6079f46e14460045d458994dc572600ca3f8b884"),
+    .package(url: "https://github.com/unkwnunkw0/SwiftyMobileDevice.git", revision: "cd5f6bd674411398b1cd7d1a6f3a623488dbbced"),
+    .package(url: "https://github.com/unkwnunkw0/swift-rcodesign.git", revision: "3662f83197f812e026b1a9cc0f05389f04eabb7d"),
+    .package(url: "https://github.com/unkwnunkw0/swift-build.git", revision: "d43096cf07cb491ef2240bf4c69ae9e2bbb757a3"),
+    .package(url: "https://github.com/unkwnunkw0/swift-crypto.git", revision: "5f21f54a3707926ae6c5476c31570228779429d5"),
+    .package(url: "https://github.com/unkwnunkw0/xcode-project-format.git", revision: "13a667582dc1dc1ffcd7a24427709e21bec4f8b9"),
+    .package(url: "https://github.com/unkwnunkw0/async-http-client.git", revision: "e82295414ee5740bbc956895a43f63d4f73c240e"),
+    .package(url: "https://github.com/unkwnunkw0/websocket-kit.git", revision: "302259ed352f44d96d0983836fede789a1f0850d"),
+    .package(url: "https://github.com/unkwnunkw0/unxip.git", revision: "1f90f91228a7a2469885838176240d68c7117484"),
+    // NB: this should only be imported from XcodeProjects.
+    .package(url: "https://github.com/unkwnunkw0/XcodeProj.git", revision: "32ee5aae05fc2371a86e0eb7a94238ef3e8207ad"),
+    .package(url: "https://github.com/unkwnunkw0/combine-schedulers.git", revision: "44ddf0eb4c130a975499ba041ed7c99e69ace014"),
+    .package(url: "https://github.com/unkwnunkw0/PathKit.git", revision: "cf87f5f9dae948cac15136f3a1d9829c15c1feb2"),
+    .package(url: "https://github.com/unkwnunkw0/swift-llbuild.git", revision: "8279ba92fa1fe6be0b0bf59e4e38d7012b7853fe"),
+    .package(url: "https://github.com/unkwnunkw0/swift-nio-extras.git", revision: "0990dd606af2c9b23091a5156f1deed2a888f278"),
+    .package(url: "https://github.com/unkwnunkw0/swift-nio-ssl.git", revision: "6b34476c46ad60474f974fc781836f99afa4735c"),
+]
+#else
+let platformDependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/xtool-org/xtool-core", .upToNextMinor(from: "1.5.1")),
+    .package(url: "https://github.com/xtool-org/SwiftyMobileDevice", .upToNextMinor(from: "1.7.0")),
+    .package(url: "https://github.com/xtool-org/swift-rcodesign", .upToNextMinor(from: "0.2.0")),
+    .package(url: "https://github.com/xtool-org/swift-build", branch: "release/6.4.x"),
+    .package(url: "https://github.com/apple/swift-crypto", from: "5.0.0"),
+    .package(url: "https://github.com/apple/xcode-project-format.git", .upToNextMinor(from: "0.1.0")),
+    .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.23.0"),
+    .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.15.0"),
+    .package(url: "https://github.com/saagarjha/unxip", from: "3.2.0"),
+    // NB: this should only be imported from XcodeProjects.
+    .package(url: "https://github.com/tuist/XcodeProj.git", from: "9.17.5"),
+]
+#endif
+
 let (xtoolVersion, hasUncommittedChanges): (String?, Bool) = {
     if let explicitVersion = Context.environment["XTOOL_VERSION"] {
         // when building with an explicit version, consider the tree clean.
@@ -65,31 +100,22 @@ let package = Package(
             targets: ["xtool-emulate-tool"]
         ),
     ],
-    dependencies: [
-        .package(url: "https://github.com/xtool-org/xtool-core", .upToNextMinor(from: "1.5.1")),
-        .package(url: "https://github.com/xtool-org/SwiftyMobileDevice", .upToNextMinor(from: "1.7.0")),
-        .package(url: "https://github.com/xtool-org/swift-rcodesign", .upToNextMinor(from: "0.2.0")),
-        .package(url: "https://github.com/xtool-org/swift-build", branch: "release/6.4.x"),
-
+    dependencies: platformDependencies + [
         .package(url: "https://github.com/apple/swift-system", from: "1.4.0"),
         .package(url: "https://github.com/apple/swift-http-types", from: "1.3.1"),
         .package(url: "https://github.com/apple/swift-certificates", from: "1.0.0"),
         .package(url: "https://github.com/apple/swift-asn1.git", from: "1.7.3"),
-        .package(url: "https://github.com/apple/swift-crypto", from: "5.0.0"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.6.0"),
         .package(url: "https://github.com/apple/swift-openapi-runtime", from: "1.0.0"),
         .package(url: "https://github.com/apple/swift-openapi-urlsession", from: "1.0.0"),
         .package(url: "https://github.com/apple/swift-collections", from: "1.7.1"),
-        .package(url: "https://github.com/apple/xcode-project-format.git", .upToNextMinor(from: "0.1.0")),
 
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.0.0"),
         .package(url: "https://github.com/swiftlang/swift-subprocess", from: "1.0.0"),
         .package(url: "https://github.com/swiftlang/swift-syntax", from: "604.0.0"),
 
-        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.23.0"),
         .package(url: "https://github.com/swift-server/swift-openapi-async-http-client", from: "1.0.0"),
-        .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.15.0"),
 
         .package(url: "https://github.com/pointfreeco/swift-concurrency-extras", from: "1.3.0"),
         .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.6.2"),
@@ -100,10 +126,7 @@ let package = Package(
 
         .package(url: "https://github.com/attaswift/BigInt", from: "6.0.0"),
         .package(url: "https://github.com/jpsim/Yams", from: "6.0.0"),
-        .package(url: "https://github.com/saagarjha/unxip", from: "3.2.0"),
 
-        // NB: this should only be imported from XcodeProjects
-        .package(url: "https://github.com/tuist/XcodeProj.git", from: "9.17.5"),
     ],
     targets: [
         .target(
