@@ -5,22 +5,22 @@ import PackageDescription
 
 #if os(Windows)
 let platformDependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/unkwnunkw0/xtool-core.git", revision: "6079f46e14460045d458994dc572600ca3f8b884"),
-    .package(url: "https://github.com/unkwnunkw0/SwiftyMobileDevice.git", revision: "cd5f6bd674411398b1cd7d1a6f3a623488dbbced"),
-    .package(url: "https://github.com/unkwnunkw0/swift-rcodesign.git", revision: "f00c5ec17d1236a1faa5fea9705a0eda10172e87"),
-    .package(url: "https://github.com/unkwnunkw0/swift-build.git", revision: "d43096cf07cb491ef2240bf4c69ae9e2bbb757a3"),
-    .package(url: "https://github.com/unkwnunkw0/swift-crypto.git", revision: "5f21f54a3707926ae6c5476c31570228779429d5"),
-    .package(url: "https://github.com/unkwnunkw0/xcode-project-format.git", revision: "13a667582dc1dc1ffcd7a24427709e21bec4f8b9"),
-    .package(url: "https://github.com/unkwnunkw0/async-http-client.git", revision: "e82295414ee5740bbc956895a43f63d4f73c240e"),
-    .package(url: "https://github.com/unkwnunkw0/websocket-kit.git", revision: "302259ed352f44d96d0983836fede789a1f0850d"),
-    .package(url: "https://github.com/unkwnunkw0/unxip.git", revision: "1f90f91228a7a2469885838176240d68c7117484"),
+    .package(url: "https://github.com/xtoolfork/xtool-core.git", revision: "6079f46e14460045d458994dc572600ca3f8b884"),
+    .package(url: "https://github.com/xtoolfork/SwiftyMobileDevice.git", revision: "cd5f6bd674411398b1cd7d1a6f3a623488dbbced"),
+    .package(url: "https://github.com/xtoolfork/swift-rcodesign.git", revision: "fd93590203b97e46156f0ece37392abbd633ab71"),
+    .package(url: "https://github.com/xtoolfork/swift-build.git", revision: "d43096cf07cb491ef2240bf4c69ae9e2bbb757a3"),
+    .package(url: "https://github.com/xtoolfork/swift-crypto.git", revision: "5f21f54a3707926ae6c5476c31570228779429d5"),
+    .package(url: "https://github.com/xtoolfork/xcode-project-format.git", revision: "13a667582dc1dc1ffcd7a24427709e21bec4f8b9"),
+    .package(url: "https://github.com/xtoolfork/async-http-client.git", revision: "e82295414ee5740bbc956895a43f63d4f73c240e"),
+    .package(url: "https://github.com/xtoolfork/websocket-kit.git", revision: "302259ed352f44d96d0983836fede789a1f0850d"),
+    .package(url: "https://github.com/xtoolfork/unxip.git", revision: "1f90f91228a7a2469885838176240d68c7117484"),
     // NB: this should only be imported from XcodeProjects.
-    .package(url: "https://github.com/unkwnunkw0/XcodeProj.git", revision: "32ee5aae05fc2371a86e0eb7a94238ef3e8207ad"),
-    .package(url: "https://github.com/unkwnunkw0/combine-schedulers.git", revision: "44ddf0eb4c130a975499ba041ed7c99e69ace014"),
-    .package(url: "https://github.com/unkwnunkw0/PathKit.git", revision: "cf87f5f9dae948cac15136f3a1d9829c15c1feb2"),
-    .package(url: "https://github.com/unkwnunkw0/swift-llbuild.git", revision: "8279ba92fa1fe6be0b0bf59e4e38d7012b7853fe"),
-    .package(url: "https://github.com/unkwnunkw0/swift-nio-extras.git", revision: "0990dd606af2c9b23091a5156f1deed2a888f278"),
-    .package(url: "https://github.com/unkwnunkw0/swift-nio-ssl.git", revision: "6b34476c46ad60474f974fc781836f99afa4735c"),
+    .package(url: "https://github.com/xtoolfork/XcodeProj.git", revision: "32ee5aae05fc2371a86e0eb7a94238ef3e8207ad"),
+    .package(url: "https://github.com/xtoolfork/combine-schedulers.git", revision: "44ddf0eb4c130a975499ba041ed7c99e69ace014"),
+    .package(url: "https://github.com/xtoolfork/PathKit.git", revision: "cf87f5f9dae948cac15136f3a1d9829c15c1feb2"),
+    .package(url: "https://github.com/xtoolfork/swift-llbuild.git", revision: "8279ba92fa1fe6be0b0bf59e4e38d7012b7853fe"),
+    .package(url: "https://github.com/xtoolfork/swift-nio-extras.git", revision: "0990dd606af2c9b23091a5156f1deed2a888f278"),
+    .package(url: "https://github.com/xtoolfork/swift-nio-ssl.git", revision: "6b34476c46ad60474f974fc781836f99afa4735c"),
 ]
 #else
 let platformDependencies: [Package.Dependency] = [
@@ -331,8 +331,8 @@ if enableIdevice {
     } else {
         #if os(Windows)
         package.dependencies.append(.package(
-            url: "https://github.com/unkwnunkw0/swift-idevice.git",
-            revision: "652fde9557f4a013d696eb90ac9d17db6675d2a2"
+            url: "https://github.com/xtoolfork/swift-idevice.git",
+            revision: "344ef7aee50b7ea5d39cfe054b39eefc4f77f888"
         ))
         #else
         package.dependencies.append(.package(path: "../swift-idevice"))

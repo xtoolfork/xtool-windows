@@ -4,8 +4,8 @@
 
 **Нативная разработка под iOS на Windows — без WSL и без Mac.**
 
-[![Windows CI](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/github/v/release/unkwnunkw0/xtool-windows?include_prereleases&label=release)](https://github.com/unkwnunkw0/xtool-windows/releases)
+[![Windows CI](https://github.com/xtoolfork/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/xtoolfork/xtool-windows/actions/workflows/windows.yml)
+[![Release](https://img.shields.io/github/v/release/xtoolfork/xtool-windows?include_prereleases&label=release)](https://github.com/xtoolfork/xtool-windows/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
 [English](README.md) · **Русский**
@@ -25,7 +25,7 @@
 Откройте **PowerShell** и выполните:
 
 ```powershell
-irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/xtoolfork/xtool-windows/main/Windows/install.ps1 | iex
 ```
 
 Установщик автоматически:
@@ -40,7 +40,7 @@ irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/inst
 ### Ручная установка из ZIP
 
 1. Установите **Swift 6.4+**, **Visual Studio C++ Build Tools** (с Windows SDK), **Git for Windows** и **Apple Devices** (Microsoft Store) либо iTunes. Включите Developer Mode и длинные пути.
-2. Скачайте `xtool-windows-x64.zip` и `xtool-windows-x64.zip.sha256` со страницы [Releases](https://github.com/unkwnunkw0/xtool-windows/releases).
+2. Скачайте `xtool-windows-x64.zip` и `xtool-windows-x64.zip.sha256` со страницы [Releases](https://github.com/xtoolfork/xtool-windows/releases).
 3. Проверьте хеш, распакуйте архив и добавьте папку `bin` в `PATH`:
 
 ```powershell
@@ -115,7 +115,7 @@ xtool dev vscode
 Rust/Cargo **не требуется** — готовые бинарники `rcodesign` и `swift-idevice` для Windows скачиваются автоматически через SwiftPM.
 
 ```powershell
-git clone https://github.com/unkwnunkw0/xtool-windows.git
+git clone https://github.com/xtoolfork/xtool-windows.git
 Set-Location xtool-windows
 . .\Windows\bootstrap.ps1
 swift build -c release @XToolWinFlags

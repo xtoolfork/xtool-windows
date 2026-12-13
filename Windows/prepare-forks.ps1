@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Destination, [string]$Owner = 'unkwnunkw0')
+param([string]$Destination, [string]$Owner = 'xtoolfork')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 if (!$Destination) { $Destination = Join-Path (Split-Path $repo -Parent) 'xtool-forks' }

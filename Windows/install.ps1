@@ -3,7 +3,7 @@
     Universal Windows installer for xtool-windows (native iOS development on Windows).
 .DESCRIPTION
     One-line install:
-      irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
+      irm https://raw.githubusercontent.com/xtoolfork/xtool-windows/main/Windows/install.ps1 | iex
 
     Installs missing prerequisites via winget, enables Developer Mode and Long Paths
     (one UAC prompt if needed), downloads and verifies xtool-windows-x64.zip,
@@ -11,7 +11,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Repo = 'unkwnunkw0/xtool-windows',
+    [string]$Repo = 'xtoolfork/xtool-windows',
     [string]$Tag,
     [string]$Bundle,
     [string]$InstallDir = $(Join-Path $env:LOCALAPPDATA 'xtool'),
@@ -192,7 +192,7 @@ Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-WindowS
     $props = @{
         DisplayName     = 'xtool for Windows'
         DisplayVersion  = $Version
-        Publisher       = 'unkwnunkw0 (upstream: xtool-org)'
+        Publisher       = 'xtoolfork (upstream: xtool-org)'
         InstallLocation = $InstallDir
         DisplayIcon     = (Join-Path $InstallDir 'bin\xtool.exe')
         UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`""

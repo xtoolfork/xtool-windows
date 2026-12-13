@@ -4,8 +4,8 @@
 
 **Native iOS development on Windows — no WSL, no Mac.**
 
-[![Windows CI](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/unkwnunkw0/xtool-windows/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/github/v/release/unkwnunkw0/xtool-windows?include_prereleases&label=release)](https://github.com/unkwnunkw0/xtool-windows/releases)
+[![Windows CI](https://github.com/xtoolfork/xtool-windows/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/xtoolfork/xtool-windows/actions/workflows/windows.yml)
+[![Release](https://img.shields.io/github/v/release/xtoolfork/xtool-windows?include_prereleases&label=release)](https://github.com/xtoolfork/xtool-windows/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
 **English** · [Русский](README.ru.md)
@@ -25,7 +25,7 @@ Build, sign, install, debug, test, and upload iOS apps directly on Windows using
 Open **PowerShell** and run:
 
 ```powershell
-irm https://raw.githubusercontent.com/unkwnunkw0/xtool-windows/main/Windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/xtoolfork/xtool-windows/main/Windows/install.ps1 | iex
 ```
 
 The installer automatically:
@@ -40,7 +40,7 @@ Optional flags when invoking `Windows/install.ps1` directly: `-CocoaPods`, `-Rea
 ### Manual ZIP Install
 
 1. Install **Swift 6.4+**, **Visual Studio C++ Build Tools** (with Windows SDK), **Git for Windows**, and **Apple Devices** (Microsoft Store) or iTunes. Enable Developer Mode and Long Paths.
-2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from [Releases](https://github.com/unkwnunkw0/xtool-windows/releases).
+2. Download `xtool-windows-x64.zip` and `xtool-windows-x64.zip.sha256` from [Releases](https://github.com/xtoolfork/xtool-windows/releases).
 3. Verify the checksum, extract the archive, and add its `bin` folder to `PATH`:
 
 ```powershell
@@ -115,7 +115,7 @@ Prerequisites: **Swift 6.4.3+**, **Visual Studio C++ Build Tools** (with Windows
 Rust/Cargo is **not** required — prebuilt `rcodesign` and `swift-idevice` Windows binaries are fetched automatically by SwiftPM.
 
 ```powershell
-git clone https://github.com/unkwnunkw0/xtool-windows.git
+git clone https://github.com/xtoolfork/xtool-windows.git
 Set-Location xtool-windows
 . .\Windows\bootstrap.ps1
 swift build -c release @XToolWinFlags
