@@ -85,4 +85,28 @@ struct DeviceLogsTests {
         #expect(info?.textVMAddress == 0x1_8000_0000)
         #expect(info?.uuid == "00010203-0405-0607-0809-0A0B0C0D0E0F")
     }
+
+    @Test func formatsSymbolizerLocationsWithWindowsDriveLetters() {
+        #expect(CrashSymbolicator.formatSymbolizerLocation("path/File.swift:12:5") == "File.swift:12")
+        #expect(CrashSymbolicator.formatSymbolizerLocation(#"C:\Users\expo\App\ContentView.swift:42:9"#) == "ContentView.swift:42")
+        #expect(CrashSymbolicator.formatSymbolizerLocation(#"C:\Users\expo\App\ContentView.swift:42"#) == "ContentView.swift:42")
+        #expect(CrashSymbolicator.formatSymbolizerLocation("D:/Work/MyApp/Main.swift:7:0") == "Main.swift:7")
+        #expect(CrashSymbolicator.formatSymbolizerLocation(#"C:\Users\expo\App\ContentView.swift:0:0"#) == nil)
+        #expect(CrashSymbolicator.formatSymbolizerLocation("??:0:0") == nil)
+    }
+
+    @Test func ignoresTruncatedMachOLoadCommands() {
+        var header = Data(count: 32)
+        func put32(_ value: UInt32, at offset: Int, in data: inout Data) {
+            for i in 0..<4 { data[offset + i] = UInt8((value >> (8 * UInt32(i))) & 0xFF) }
+        }
+        put32(0xFEED_FACF, at: 0, in: &header)
+        put32(1, at: 16, in: &header)
+        put32(16, at: 20, in: &header)
+        // Declare LC_SEGMENT_64 (0x19) with a bogus 16-byte size instead of 72.
+        var truncatedSegment = Data(count: 16)
+        put32(0x19, at: 0, in: &truncatedSegment)
+        put32(16, at: 4, in: &truncatedSegment)
+        #expect(MachOInfo(data: header + truncatedSegment, readAt: { _, _ in Data() }) == nil)
+    }
 }

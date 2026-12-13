@@ -201,19 +201,43 @@ struct CrashSymbolicator {
         let functions = await demangle(blocks.map { String($0[0]) })
         return zip(blocks, functions).map { block, function in
             let name = function == "??" ? nil : function
-            var location: String?
-            if block.count > 1, !block[1].hasPrefix("??") {
-                // "path/File.swift:12:5" → "File.swift:12"
-                var parts = block[1].split(separator: ":")
-                if parts.count >= 3 { parts.removeLast() }
-                if let first = parts.first {
-                    let file = first.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? String(first)
-                    location = ([file] + parts.dropFirst().map(String.init)).joined(separator: ":")
-                }
-                if location?.hasSuffix(":0") == true { location = nil }
-            }
+            let location = block.count > 1 ? Self.formatSymbolizerLocation(block[1]) : nil
             return (name, location)
         }
+    }
+
+    /// Formats an llvm-symbolizer location line (`path/File.swift:12:5`, `C:\dir\File.swift:12:5`,
+    /// or `C:\dir\File.swift:12`) as `File.swift:12`, ignoring drive-letter colons and `:0` lines.
+    static func formatSymbolizerLocation(_ raw: Substring) -> String? {
+        guard !raw.hasPrefix("??"),
+              let (rest1, num1) = splitTrailingNumber(raw) else { return nil }
+        let filePart: Substring
+        let line: UInt64
+        if let (rest2, num2) = splitTrailingNumber(rest1) {
+            // <file>:<line>:<column>
+            filePart = rest2
+            line = num2
+        } else {
+            // <file>:<line>
+            filePart = rest1
+            line = num1
+        }
+        guard line > 0 else { return nil }
+        var basename = filePart.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? filePart
+        // Strip a bare drive prefix such as `C:File.swift`.
+        if basename.count > 2, basename.first?.isLetter == true,
+           basename[basename.index(after: basename.startIndex)] == ":" {
+            basename = basename.dropFirst(2)
+        }
+        guard !basename.isEmpty, basename != "??" else { return nil }
+        return "\(basename):\(line)"
+    }
+
+    private static func splitTrailingNumber(_ text: Substring) -> (Substring, UInt64)? {
+        guard let colon = text.lastIndex(of: ":") else { return nil }
+        let suffix = text[text.index(after: colon)...]
+        guard !suffix.isEmpty, suffix.allSatisfy(\.isASCII), let value = UInt64(suffix) else { return nil }
+        return (text[..<colon], value)
     }
 
     /// Swift names through swift-demangle; unchanged if it isn't around.
@@ -275,13 +299,14 @@ struct MachOInfo {
         var uuid: String?
         var offset = 32
         for _ in 0..<ncmds {
-            guard let cmd = Self.u32le(header, offset), let size = Self.u32le(header, offset + 4), size >= 8 else { break }
-            if cmd == 0x19 {
+            guard let cmd = Self.u32le(header, offset), let size = Self.u32le(header, offset + 4),
+                  size >= 8, offset + Int(size) <= header.count else { break }
+            if cmd == 0x19, size >= 32 {
                 let name = header.subdata(in: header.startIndex + offset + 8..<header.startIndex + offset + 24)
                 if String(decoding: name.prefix { $0 != 0 }, as: UTF8.self) == "__TEXT" {
                     text = Self.u64le(header, offset + 24)
                 }
-            } else if cmd == 0x1B {
+            } else if cmd == 0x1B, size >= 24 {
                 let bytes = [UInt8](header.subdata(in: header.startIndex + offset + 8..<header.startIndex + offset + 24))
                 let hex = bytes.map { String(format: "%02X", $0) }.joined()
                 let parts = [hex.prefix(8), hex.dropFirst(8).prefix(4), hex.dropFirst(12).prefix(4),

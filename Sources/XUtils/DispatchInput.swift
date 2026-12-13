@@ -2,6 +2,7 @@ import Foundation
 import Dispatch
 import ConcurrencyExtras
 #if os(Windows)
+import WinSDK
 import ucrt
 #endif
 
@@ -19,6 +20,9 @@ public final class DispatchInput: Sendable {
     private let closeSignal: Task<Void, Never>
     private let dataChannel = DataChannel()
     private let state = LockIsolated(State())
+    #if os(Windows)
+    private let windowsHandle: Int
+    #endif
 
     // Dispatch on Windows reads a HANDLE, not a C runtime descriptor.
     #if os(Windows)
@@ -36,6 +40,9 @@ public final class DispatchInput: Sendable {
 
     public init(fileDesciptor: FileDescriptor, chunkSize: Int = DispatchInput.defaultChunkSize) throws {
         let descriptor = try Self.dispatchDescriptor(fileDesciptor)
+        #if os(Windows)
+        self.windowsHandle = descriptor
+        #endif
         let closeSignal = Task { _ = try? await Task.never() }
         self.closeSignal = closeSignal
         self.chunkSize = chunkSize
@@ -130,12 +137,28 @@ public final class DispatchInput: Sendable {
 
     nonisolated(nonsending) public func close() async {
         requestClose(error: nil)
+        #if os(Windows)
+        // On a Windows console handle (`CONIN$`), libdispatch reads synchronously on a worker
+        // thread and has no descriptor flags to restore; don't let exit hang if that read lingers.
+        if GetFileType(HANDLE(bitPattern: windowsHandle)) == DWORD(FILE_TYPE_CHAR) {
+            let timeout = Task {
+                try? await Task.sleep(for: .milliseconds(200))
+                closeSignal.cancel()
+            }
+            defer { timeout.cancel() }
+            await closeSignal.value
+            return
+        }
+        #endif
         await closeSignal.value
     }
 
     private func requestClose(error: Error?) {
         guard markClosedIfNeeded() else { return }
         channel.close(flags: .stop)
+        #if os(Windows)
+        _ = CancelIoEx(HANDLE(bitPattern: windowsHandle), nil)
+        #endif
         dataChannel.finish(error: error)
     }
 
@@ -155,6 +178,9 @@ public final class DispatchInput: Sendable {
     deinit {
         guard !state.withValue(\.hasClosed) else { return }
         channel.close(flags: .stop)
+        #if os(Windows)
+        _ = CancelIoEx(HANDLE(bitPattern: windowsHandle), nil)
+        #endif
         dataChannel.finish(error: nil)
     }
 }

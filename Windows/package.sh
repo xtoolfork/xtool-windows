@@ -16,7 +16,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 products="$root/.build/out/Products/Release-windows-x86_64"
 out="$root/Windows/out/dist"
-resource_tool="${XTOOL_RESOURCE_TOOL:-/c/Users/expo/projects/research/resource-tools/target/release/actool.exe}"
+resource_tool="${XTOOL_RESOURCE_TOOL:-$HOME/projects/research/resource-tools/target/release/actool.exe}"
 zip=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,7 +34,7 @@ readobj=$(command -v llvm-readobj) || { echo "llvm-readobj not found (Swift tool
 # the toolchain's Runtimes directory (same version as swiftc).
 swiftc_dir=$(dirname "$(command -v swiftc)")
 runtime_dir=$(ls -d "$swiftc_dir"/../../../../Runtimes/*/usr/bin 2>/dev/null | head -1)
-vcpkg_bin="${VCPKG_ROOT:-/c/Users/expo/projects/vcpkg}/installed/x64-windows/bin"
+vcpkg_bin="${VCPKG_ROOT:-$HOME/projects/vcpkg}/installed/x64-windows/bin"
 search=("$products" "$runtime_dir" "$vcpkg_bin")
 for d in "${search[@]}"; do [ -d "$d" ] || { echo "missing search directory: $d" >&2; exit 1; }; done
 
@@ -96,7 +96,7 @@ cp "$oam_tgz" "$stage/share/xtool/"
 tmp=$(mktemp -d)
 tar xzf "$toolset_tgz" -C "$tmp"
 if [ -f "$resource_tool" ]; then
-  for t in actool ibtool momc; do cp "$resource_tool" "$tmp/bin/$t.exe"; done
+  for t in actool ibtool momc mapc xcstringstool; do cp "$resource_tool" "$tmp/bin/$t.exe"; done
   rt_root=$(cd "$(dirname "$resource_tool")/../.." && pwd)
   [ -f "$rt_root/LICENSE-sweetpad.md" ] && cp "$rt_root/LICENSE-sweetpad.md" "$stage/share/xtool/"
 else
@@ -116,7 +116,7 @@ echo "$version" > "$stage/VERSION"
   echo "- Swift runtime and Foundation (Apache-2.0 with Runtime Library Exception), from the Swift toolchain"
   echo "- Microsoft Visual C++ runtime (redistributable)"
   echo "- libimobiledevice, libusbmuxd, libplist (LGPL-2.1), OpenSSL (Apache-2.0), liblzma, zlib: vcpkg builds"
-  echo "- actool/ibtool/momc: SweetPad reimplementations (MIT OR Apache-2.0), see share/xtool/LICENSE-sweetpad.md"
+  echo "- actool/ibtool/momc/mapc/xcstringstool: SweetPad reimplementations (MIT OR Apache-2.0), see share/xtool/LICENSE-sweetpad.md"
 } > "$stage/THIRD-PARTY.md"
 
 echo "bundle: $stage"

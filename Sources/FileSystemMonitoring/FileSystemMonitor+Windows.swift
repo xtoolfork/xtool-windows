@@ -126,8 +126,6 @@ private final class DirectoryWatcher: @unchecked Sendable {
     }
 }
 
-#endif
-
 /// A Win32 error code (GetLastError), which isn't an errno value.
 struct Win32Error: Error, CustomStringConvertible {
     var code: DWORD
@@ -149,3 +147,5 @@ struct Win32Error: Error, CustomStringConvertible {
         return "\(operation): \(length > 0 ? message ?? "" : "Win32 error") (\(code))"
     }
 }
+
+#endif

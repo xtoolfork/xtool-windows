@@ -36,8 +36,12 @@ public enum DeviceLog {
         }
     }
 
-    /// Streams log lines until `handle` returns false. Blocks the calling thread.
-    public static func stream(device: Device, handle: (Line) -> Bool) throws {
+    /// Streams log lines until `shouldStop` returns true or `handle` returns false. Blocks the calling thread.
+    public static func stream(
+        device: Device,
+        shouldStop: () -> Bool = { false },
+        handle: (Line) -> Bool
+    ) throws {
         var client: syslog_relay_client_t?
         let status = syslog_relay_client_start_service(device.raw, &client, "xtool-logs")
         guard status == SYSLOG_RELAY_E_SUCCESS, let client else {
@@ -47,11 +51,12 @@ public enum DeviceLog {
 
         var pending: [UInt8] = []
         var buffer = [CChar](repeating: 0, count: 16 * 1024)
-        while true {
+        while !shouldStop() {
             var received: UInt32 = 0
             let result = buffer.withUnsafeMutableBufferPointer {
                 syslog_relay_receive_with_timeout(client, $0.baseAddress, UInt32($0.count), &received, 500)
             }
+            if shouldStop() { return }
             if result != SYSLOG_RELAY_E_SUCCESS && result != SYSLOG_RELAY_E_TIMEOUT {
                 throw Unavailable(description: "the device's log stream ended (error \(result.rawValue))")
             }
@@ -63,7 +68,7 @@ public enum DeviceLog {
                 case UInt8(ascii: "\n"):
                     let line = Line(decodeVis(pending))
                     pending.removeAll(keepingCapacity: true)
-                    if !handle(line) { return }
+                    if shouldStop() || !handle(line) { return }
                 default:
                     pending.append(byte)
                 }

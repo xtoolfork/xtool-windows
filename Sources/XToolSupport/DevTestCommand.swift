@@ -37,6 +37,12 @@ struct DevTestCommand: AsyncParsableCommand {
 
     @OptionGroup var connectionOptions: ConnectionOptions
 
+    func validate() throws {
+        if connectionOptions.search == .network {
+            throw ValidationError("Running XCTest bundles currently requires a USB connection (`--usb`).")
+        }
+    }
+
     func run() async throws {
         let project = try await XToolProject.discover(start: URL(filePath: "."))
         try await EnsureSDKOperation(quiet: true).run()
@@ -93,7 +99,7 @@ struct DevTestCommand: AsyncParsableCommand {
 
         guard DeviceTestRunner.isAvailable else { throw CoreDeviceSession.Unavailable() }
         let token = try AuthToken.saved()
-        let client = try await connectionOptions.client()
+        let client = try await connectionOptions.base.client(searchMode: .usb)
         func install(_ app: URL, as name: String) async throws -> String {
             d.out.print("Installing \(name) to device: \(client.deviceName) (udid: \(client.udid))")
             let installDelegate = XToolInstallerDelegate()

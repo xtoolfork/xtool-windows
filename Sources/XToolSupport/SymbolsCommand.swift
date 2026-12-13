@@ -118,7 +118,6 @@ private final class PercentReporter: @unchecked Sendable {
         defer { lock.unlock() }
         guard percent != last else { return }
         last = percent
-        print("\r\(percent)%", terminator: "")
-        fflush(stdout)
+        d.out.print("\r\(percent)%", terminator: "", flush: true)
     }
 }

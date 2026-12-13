@@ -96,7 +96,7 @@ struct DoctorCommand: AsyncParsableCommand {
         }
         #if os(Windows)
         let toolset = sdk.bundle.appendingPathComponent("toolset/bin")
-        let missing = ["actool", "ibtool", "momc", "ld64.lld"].filter {
+        let missing = ["actool", "ibtool", "momc", "mapc", "xcstringstool", "ld64.lld"].filter {
             !FileManager.default.fileExists(atPath: toolset.appendingPathComponent("\($0).exe").path)
         }
         if !missing.isEmpty {

@@ -73,7 +73,7 @@ struct WindowsPackageCheckouts {
                 let resolved = link.deletingLastPathComponent().appending(path: target).standardizedFileURL
                 var isDirectory: ObjCBool = false
                 // Stay inside the checkout: a dependency's link must not reach the rest of the disk.
-                guard Self.fsPath(resolved).hasPrefix(Self.fsPath(checkout.standardizedFileURL) + "/"),
+                guard Self.isInsideCheckout(resolved, checkout: checkout),
                       FileManager.default.fileExists(atPath: Self.fsPath(resolved), isDirectory: &isDirectory)
                 else { continue }
                 // git can leave the stub read-only, which Windows won't delete.
@@ -122,6 +122,21 @@ struct WindowsPackageCheckouts {
             path.removeLast()
         }
         return path
+    }
+
+    static func isInsideCheckout(_ target: URL, checkout: URL) -> Bool {
+        let prefix = (fsPath(checkout.standardizedFileURL) + "/").lowercased()
+        return fsPath(target.standardizedFileURL).lowercased().hasPrefix(prefix)
+    }
+
+    static func normalizeRepositoryURL(_ url: String) -> String {
+        var normalized = url.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: ["/"])
+            .lowercased()
+        if normalized.hasSuffix(".git") {
+            normalized.removeLast(4)
+        }
+        return normalized.trimmingCharacters(in: ["/"])
     }
 
     // MARK: - Paths Windows can't hold
@@ -183,11 +198,11 @@ struct WindowsPackageCheckouts {
     /// Returns the checkout's directory name, or nil if there's nothing to do this way.
     private func sparseCheckout(_ pin: Pin) async throws -> String? {
         let repositories = buildDirectory.appending(path: "repositories")
-        let normalized = { (url: String) in url.lowercased().replacing(".git", with: "").trimmingCharacters(in: ["/"]) }
+        let targetLocation = Self.normalizeRepositoryURL(pin.location)
         var cache: URL?
         for candidate in (try? FileManager.default.contentsOfDirectory(at: repositories, includingPropertiesForKeys: nil)) ?? [] {
             let origin = try? await git(["config", "--get", "remote.origin.url"], in: candidate)
-            if let origin, normalized(origin.trimmingCharacters(in: .whitespacesAndNewlines)) == normalized(pin.location) {
+            if let origin, Self.normalizeRepositoryURL(origin) == targetLocation {
                 cache = candidate
                 break
             }
@@ -211,7 +226,7 @@ struct WindowsPackageCheckouts {
             return name
         }
         try? FileManager.default.removeItem(at: checkout)
-        _ = try await git(["clone", "--quiet", "--no-checkout", cache.path, checkout.path], in: checkoutsDirectory)
+        _ = try await git(["clone", "--quiet", "--no-checkout", Self.fsPath(cache), Self.fsPath(checkout)], in: checkoutsDirectory)
         _ = try await git(["config", "core.sparseCheckout", "true"], in: checkout)
         _ = try await git(["config", "core.sparseCheckoutCone", "false"], in: checkout)
         // The excluded paths are never written, so git's guard against them can stand down for the index.
@@ -260,7 +275,7 @@ struct WindowsPackageCheckouts {
         let result = try await Subprocess.run(
             .name("git"),
             arguments: Arguments(arguments),
-            workingDirectory: FilePath(directory.path(percentEncoded: false)),
+            workingDirectory: FilePath(Self.fsPath(directory)),
             output: .string(limit: .max),
             error: .discarded,
         ).checkSuccess()

@@ -36,8 +36,12 @@ actor BuildSessionManager {
         // ...but also provide PATH as a fallback for nested tool invocations
         #if os(Windows)
         // `Path` on Windows; environment names are case-insensitive there, and the separator is `;`.
-        let currentPath = ProcessInfo.processInfo.environment.first { $0.key.uppercased() == "PATH" }?.value
-        setenv("PATH", "\(toolsetPath);\(currentPath ?? "")", 1)
+        let pathEntry = ProcessInfo.processInfo.environment.first { $0.key.uppercased() == "PATH" }
+        // Match the spelling swift-build uses when constructing tool environments.
+        if let pathEntry, pathEntry.key != "Path" {
+            _ = _putenv_s(pathEntry.key, "")
+        }
+        setenv("Path", "\(toolsetPath);\(pathEntry?.value ?? "")", 1)
         #else
         setenv("PATH", "\(toolsetPath):\(ProcessInfo.processInfo.environment["PATH"] ?? "")", 1)
         #endif

@@ -14,8 +14,8 @@ import XUtils
 /// macOS xtool runs these phases itself: Flutter's platform-independent bundle build for the Dart
 /// kernel and assets, a stub App binary from the SDK's clang, the engine's Flutter.framework.
 ///
-/// Debug only: profile and release need Dart AOT for iOS (gen_snapshot), which Flutter ships
-/// for macOS hosts only.
+/// Profile and release AOT-compile the Dart kernel for iOS via `gen_snapshot` (pointed to by
+/// `XTOOL_GEN_SNAPSHOT` on hosts where Flutter doesn't bundle an iOS `gen_snapshot`).
 struct FlutterBackendCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "flutter-backend",

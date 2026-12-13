@@ -110,7 +110,10 @@ struct DevUploadCommand: AsyncParsableCommand {
     private static func unzip(_ archive: URL, to directory: URL) throws {
         #if os(Windows)
         // tar (bsdtar) ships with Windows and reads zip archives.
-        let tool = "C:\\Windows\\System32\\tar.exe"
+        let systemRoot = ProcessInfo.processInfo.environment.first {
+            $0.key.uppercased() == "SYSTEMROOT"
+        }?.value ?? #"C:\Windows"#
+        let tool = "\(systemRoot)\\System32\\tar.exe"
         let arguments = ["-xf", archive.path, "-C", directory.path, "*/Info.plist"]
         #else
         let tool = "/usr/bin/unzip"

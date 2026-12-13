@@ -1,5 +1,6 @@
 import Foundation
 import ArgumentParser
+import ConcurrencyExtras
 import Dependencies
 import SwiftyMobileDevice
 import XKit
@@ -39,17 +40,32 @@ struct LogsCommand: AsyncParsableCommand {
         let needles = grep.map { $0.lowercased() }
         let errorsOnly = errors
 
+        let device = client.device
+        let allowedProcesses = processes
         d.out.print("Streaming the log of \(client.deviceName) (Ctrl+C to stop)...", flush: true)
-        try DeviceLog.stream(device: client.device) { line in
-            if !processes.isEmpty, !processes.contains(line.process ?? "") { return true }
-            if errorsOnly, !["Error", "Fault", "Critical"].contains(line.level ?? "") { return true }
-            if !needles.isEmpty {
-                let text = line.text.lowercased()
-                guard needles.contains(where: text.contains) else { return true }
-            }
-            print(line.text)
-            fflush(stdout)
-            return true
+        let stopped = LockIsolated(false)
+        try await withTaskCancellationHandler {
+            try await Task { @concurrent in
+                try DeviceLog.stream(
+                    device: device,
+                    shouldStop: { Task.isCancelled || stopped.value }
+                ) { line in
+                    guard !Task.isCancelled && !stopped.value else { return false }
+                    if !allowedProcesses.isEmpty, !allowedProcesses.contains(line.process ?? "") { return true }
+                    if errorsOnly, !["Error", "Fault", "Critical"].contains(line.level ?? "") { return true }
+                    if !needles.isEmpty {
+                        let text = line.text.lowercased()
+                        guard needles.contains(where: text.contains) else { return true }
+                    }
+                    d.out.print(line.text, flush: true)
+                    return true
+                }
+            }.value
+        } onCancel: {
+            stopped.setValue(true)
+        }
+        if Task.isCancelled {
+            throw CancellationError()
         }
     }
 
