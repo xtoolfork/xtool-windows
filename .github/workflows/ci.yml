@@ -31,6 +31,14 @@ jobs:
           . ./Windows/bootstrap.ps1 -ConfigureWindows
           swift build --build-tests @XToolWinFlags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $extraPaths = @()
+          $swiftRoot = if ($env:XTOOL_SWIFT_ROOT) { $env:XTOOL_SWIFT_ROOT } else { Join-Path $env:LOCALAPPDATA 'Programs\Swift' }
+          $extraPaths += Get-ChildItem (Join-Path $swiftRoot 'Runtimes\*\usr\bin') -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          $extraPaths += Get-ChildItem (Join-Path $swiftRoot 'Platforms\*\Windows.platform\Developer\Library\Testing-*\usr\bin64') -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          $extraPaths += Get-ChildItem (Join-Path $swiftRoot 'Platforms\*\Windows.platform\Developer\Library\XCTest-*\usr\bin64') -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          $ideviceDll = Get-ChildItem '.build/artifacts' -Recurse -Filter 'swift_idevice.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($ideviceDll) { $extraPaths += $ideviceDll.DirectoryName }
+          if ($extraPaths.Count -gt 0) { $env:Path = ($extraPaths -join ';') + ';' + $env:Path }
           & ./.build/out/Products/Debug-windows-x86_64/XToolTests-test-runner.exe --testing-library swift-testing
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Write-Host 'Building Windows Release'
