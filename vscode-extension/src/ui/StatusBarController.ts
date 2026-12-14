@@ -14,34 +14,15 @@ export class StatusBarController implements vscode.Disposable {
   }
 
   private render(snapshot: ConnectionSnapshot): void {
-    const deviceName = snapshot.device?.name || "iPhone";
-    switch (snapshot.phase) {
-      case "connecting":
-        this.item.text = `$(sync~spin) ${deviceName}: Connecting...`;
-        this.item.tooltip = snapshot.detail || "Opening CoreDevice tunnel...";
-        this.item.command = "xtool.openLivePreview";
-        break;
-      case "connected":
-        this.item.text = `$(device-mobile) ${deviceName}: ${snapshot.statusLabel}`;
-        this.item.tooltip = "iPhone connected — click to open Live Preview";
-        this.item.command = "xtool.openLivePreview";
-        break;
-      case "reconnecting":
-        this.item.text = `$(sync~spin) ${deviceName}: Reconnecting...`;
-        this.item.tooltip = snapshot.detail || "Reconnecting to iPhone...";
-        this.item.command = "xtool.openLivePreview";
-        break;
-      case "error":
-        this.item.text = `$(error) ${deviceName}: Error`;
-        this.item.tooltip = snapshot.detail || "Connection error — click to open & retry";
-        this.item.command = "xtool.openLivePreview";
-        break;
-      default:
-        this.item.text = "$(plug) iPhone: Disconnected";
-        this.item.tooltip = "Click to connect an iOS device";
-        this.item.command = "xtool.connectDevice";
-        break;
-    }
+    const name = snapshot.device?.name || "iOS Devices";
+    const busy = snapshot.phase === "connecting" || snapshot.phase === "reconnecting";
+    const icon = busy ? "sync~spin" : snapshot.phase === "error" ? "error" : "device-mobile";
+    const status = snapshot.phase === "connected"
+      ? snapshot.statusLabel.replace("Connected via ", "")
+      : snapshot.phase === "error" ? "Error" : snapshot.statusLabel;
+    this.item.text = `$(${icon}) ${name} \u00b7 ${status} $(chevron-down)`;
+    this.item.tooltip = [snapshot.detail, "Choose a device or manage Wi-Fi"].filter(Boolean).join("\n");
+    this.item.command = "xtool.connectDevice";
   }
 
   public dispose(): void {

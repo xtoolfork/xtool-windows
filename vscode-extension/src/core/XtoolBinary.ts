@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import * as fs from "fs";
+import * as path from "path";
 import * as cp from "child_process";
 
 export interface ExecResult {
@@ -10,10 +12,10 @@ export class XtoolBinary implements vscode.Disposable {
   private terminal: vscode.Terminal | undefined;
 
   public get executablePath(): string {
-    return (
-      vscode.workspace.getConfiguration("xtool").get<string>("executablePath", "xtool") ||
-      "xtool"
-    );
+    const configured = vscode.workspace.getConfiguration("xtool").get<string>("executablePath") || "xtool";
+    if (configured !== "xtool" || !process.env.LOCALAPPDATA) return configured;
+    const installed = path.join(process.env.LOCALAPPDATA, "xtool", "bin", "xtool.exe");
+    return fs.existsSync(installed) ? installed : configured;
   }
 
   public exec(args: readonly string[], timeoutMs = 8000): Promise<ExecResult> {

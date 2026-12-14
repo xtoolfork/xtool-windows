@@ -8,8 +8,8 @@ export class SidebarViewController implements vscode.WebviewViewProvider, vscode
   public static readonly viewType = "xtool.sidebarView";
 
   private view: vscode.WebviewView | undefined;
-  private discoveredDevices: IOSDevice[] = [];
-  private isScanning = false;
+  public discoveredDevices: IOSDevice[] = [];
+  private scan?: Promise<void>;
   private readonly disposables: vscode.Disposable[] = [];
 
   public constructor(
@@ -17,7 +17,14 @@ export class SidebarViewController implements vscode.WebviewViewProvider, vscode
     private readonly discovery: DeviceDiscoveryService,
     private readonly template: SidebarTemplate = new SidebarTemplate()
   ) {
-    this.disposables.push(this.store.onDidChange(() => this.render()));
+    let session = -1;
+    this.disposables.push(this.store.onDidChange(snap => {
+      if (snap.device && session !== this.store.sessionId) {
+        session = this.store.sessionId;
+        void this.refreshDevices();
+      }
+      this.render();
+    }));
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -29,24 +36,37 @@ export class SidebarViewController implements vscode.WebviewViewProvider, vscode
     void this.refreshDevices();
   }
 
-  public async refreshDevices(): Promise<void> {
-    this.isScanning = true;
+  public refreshDevices(): Promise<void> {
+    if (this.scan) return this.scan;
+    this.scan = this.discovery.discoverDevices().then(devices => {
+      this.discoveredDevices = devices;
+      this.store.updateRunRoute(devices);
+    }).finally(() => {
+      this.scan = undefined;
+      this.render();
+    });
     this.render();
-    this.discoveredDevices = await this.discovery.discoverDevices();
-    this.isScanning = false;
-    this.render();
+    return this.scan;
   }
 
   private async handleMessage(msg: any): Promise<void> {
     switch (msg.command) {
+      case "devices":
+        await vscode.commands.executeCommand("xtool.connectDevice");
+        break;
+      case "editIp":
+        await vscode.commands.executeCommand("xtool.connectWifi", this.store.activeDevice?.udid);
+        break;
+      case "wifi":
+        await vscode.commands.executeCommand("xtool.connectWifi");
+        break;
       case "scan":
         await this.refreshDevices();
         break;
       case "select": {
-        const chosen = this.discoveredDevices.find((d) => d.udid === msg.udid);
+        const chosen = this.store.devices(this.discoveredDevices).find((d) => d.udid === msg.udid);
         if (chosen) {
-          this.store.selectDevice(chosen);
-          await vscode.commands.executeCommand("xtool.openLivePreview");
+          await vscode.commands.executeCommand("xtool.selectSaved", chosen.udid);
         }
         break;
       }
@@ -83,8 +103,8 @@ export class SidebarViewController implements vscode.WebviewViewProvider, vscode
     }
     this.view.webview.html = this.template.render(
       this.store.snapshot,
-      this.discoveredDevices,
-      this.isScanning, this.store.mode
+      this.store.devices(this.discoveredDevices),
+      !!this.scan, this.store.mode, this.store.runRoute
     );
   }
 

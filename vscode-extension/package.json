@@ -2,7 +2,7 @@
   "name": "xtool-windows",
   "displayName": "xtool",
   "description": "Minimalist iOS development on Windows with xtool — connect device, live preview, and live reload.",
-  "version": "0.7.1",
+  "version": "0.7.8",
   "publisher": "xtoolfork",
   "license": "MIT",
   "repository": {
@@ -40,9 +40,10 @@
       ]
     },
     "commands": [
+      { "command": "xtool.connectWifi", "title": "xtool: Connect via Wi-Fi" },
       {
         "command": "xtool.connectDevice",
-        "title": "xtool: Connect iOS Device"
+        "title": "xtool: Choose or Manage iOS Devices"
       },
       {
         "command": "xtool.disconnectDevice",
@@ -55,7 +56,7 @@
       },
       {
         "command": "xtool.devLive",
-        "title": "xtool: Run Live on Device",
+        "title": "xtool: Run App with Live Reload",
         "icon": "$(play)"
       },
       {

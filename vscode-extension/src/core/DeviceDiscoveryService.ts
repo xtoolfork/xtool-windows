@@ -17,7 +17,7 @@ export class DeviceDiscoveryService {
    */
   public async discoverDevices(): Promise<IOSDevice[]> {
     try {
-      const { stdout } = await this.binary.exec(["devices"], 8000);
+      const { stdout } = await this.binary.exec(["devices", "--no-wait"], 8000);
       return DeviceDiscoveryService.groupByUdid(stdout);
     } catch {
       return [];

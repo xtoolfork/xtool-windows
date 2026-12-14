@@ -17,9 +17,14 @@ export class DeviceStreamSession implements vscode.Disposable {
   private monitor?: NodeJS.Timeout;
   private route?: string;
 
+  private get addressArgs(): string[] {
+    const ip = this.store.activeDevice?.address;
+    return ip && this.store.mode !== "usb" ? ["--address", ip] : [];
+  }
+
   private get cliFlags(): string[] {
-    if (this.store.mode !== "auto") return this.store.flags;
-    return this.route === "USB" ? ["--usb"] : this.route === "Wi-Fi" ? ["--network"] : [];
+    if (this.store.mode !== "auto") return [...this.store.flags, ...this.addressArgs];
+    return this.route === "USB" ? ["--usb"] : this.route === "Wi-Fi" ? ["--network", ...this.addressArgs] : [];
   }
 
   private watchRoute(udid: string): void {
@@ -42,6 +47,7 @@ export class DeviceStreamSession implements vscode.Disposable {
   private fallbackRunning = false;
   private paused = false;
   private activeUdid: string | undefined;
+  private hadVideo = false;
   private consecutiveFailures = 0;
   private usingNativeHevcMirror = false;
   private readonly tempFramePath: string;
@@ -60,6 +66,7 @@ export class DeviceStreamSession implements vscode.Disposable {
 
   public start(udid: string): void {
     this.stop();
+    this.hadVideo = false;
     this.activeUdid = udid;
     this.consecutiveFailures = 0;
 
@@ -83,6 +90,19 @@ export class DeviceStreamSession implements vscode.Disposable {
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
+  }
+
+  private awaitFirstFrame(proc: cp.ChildProcessWithoutNullStreams, onTimeout: () => void): () => void {
+    const timer = setTimeout(() => {
+      if (this.streamProcess !== proc) return;
+      this.streamProcess = undefined;
+      proc.kill();
+      onTimeout();
+    }, 12000);
+    const cancel = () => clearTimeout(timer);
+    proc.once("exit", cancel);
+    proc.once("error", cancel);
+    return cancel;
   }
 
   private resolveNativeMirrorExe(): string | null {
@@ -131,41 +151,65 @@ export class DeviceStreamSession implements vscode.Disposable {
       const ffmpegPath = this.resolveFfmpegPath();
       const proc = cp.spawn(
         mirrorExe,
-        ["--udid", udid, "--transport", this.store.mode, "--ffmpeg", ffmpegPath, "--width", "585"],
+        ["--udid", udid, "--transport", this.store.mode, ...this.addressArgs, "--ffmpeg", ffmpegPath, "--width", "0"],
         { stdio: ["pipe", "pipe", "pipe"] }
       );
       this.streamProcess = proc;
+      proc.stdin.on("error", () => {
+        if (this.streamProcess === proc) proc.kill();
+      });
 
+      const cancelTimeout = this.awaitFirstFrame(proc, () => {
+        if (this.hadVideo && this.consecutiveFailures < 3) {
+          this.handleFailure(udid, "Waiting for iPhone", () => this.spawnNativeHevcMirror(mirrorExe, udid));
+          return;
+        }
+        this.store.markReconnecting("No video after 12s. Starting backup stream...");
+        void this.spawnCliControlStream(udid);
+      });
       proc.stderr.on("data", (chunk: Buffer) => {
         if (this.streamProcess !== proc) return;
         const text = chunk.toString();
-        stderrBuf += text;
+        stderrBuf = (stderrBuf + text).slice(-4096);
+        const model = stderrBuf.match(/MODEL ((?:iPhone|iPad)\d+,\d+)\r?\n/)?.[1];
+        if (model) this.store.setModel(model);
         const route = stderrBuf.match(/TRANSPORT (USB|Wi-Fi)/)?.[1];
-        if (route) this.route = route;
-        if (stderrBuf.includes("READY") || receivedFrame) {
-          this.consecutiveFailures = 0;
-          this.store.markConnected(this.route);
+        if (route && route !== this.route) {
+          this.route = route;
+          if (receivedFrame) this.store.markConnected(route);
+          else this.store.reportProgress(route + " tunnel open. Waiting for video...");
         }
       });
 
-      // Parse length-prefixed [u32 BE len][JPEG bytes] binary stream with zero string allocation
-      let acc: Buffer = Buffer.alloc(0);
+      // Copy each chunk once, even for large full-resolution JPEGs.
+      const header = Buffer.alloc(4);
+      let offset = 0;
+      let frame: Buffer | undefined;
       proc.stdout.on("data", (chunk: Buffer) => {
         if (this.streamProcess !== proc) return;
-        acc = acc.length === 0 ? chunk : Buffer.concat([acc, chunk]);
-        while (acc.length >= 4) {
-          const frameLen = acc.readUInt32BE(0);
-          if (frameLen === 0 || frameLen > 5_000_000) {
-            acc = Buffer.alloc(0);
-            break;
+        let pos = 0;
+        while (pos < chunk.length) {
+          const target = frame ?? header;
+          const count = chunk.copy(target, offset, pos, pos + target.length - offset);
+          pos += count;
+          offset += count;
+          if (offset < target.length) break;
+          offset = 0;
+          if (!frame) {
+            const size = header.readUInt32BE(0);
+            if (!size || size > 16000000) {
+              proc.kill();
+              return;
+            }
+            frame = Buffer.allocUnsafe(size);
+            continue;
           }
-          if (acc.length < 4 + frameLen) {
-            break;
-          }
-          const jpeg = acc.subarray(4, 4 + frameLen);
-          acc = acc.subarray(4 + frameLen);
+          const jpeg = frame;
+          frame = undefined;
 
           if (!receivedFrame) {
+            cancelTimeout();
+            this.hadVideo = true;
             receivedFrame = true;
             this.consecutiveFailures = 0;
             this.store.markConnected(this.route);
@@ -210,7 +254,7 @@ export class DeviceStreamSession implements vscode.Disposable {
       if (generation !== this.generation) return;
       const available = devices.find(d => d.udid === udid)?.transport.split(" + ");
       if (available?.includes("usb")) this.route = "USB";
-      else if (available?.includes("wi-fi")) this.route = "Wi-Fi";
+      else if (available?.includes("wi-fi") || this.addressArgs.length) this.route = "Wi-Fi";
       else {
         this.handleFailure(udid, "Device unavailable", () => void this.spawnCliControlStream(udid));
         return;
@@ -225,20 +269,27 @@ export class DeviceStreamSession implements vscode.Disposable {
       this.route = flags.includes("--usb") ? "USB" : flags.includes("--network") ? "Wi-Fi" : undefined;
       const proc = this.binary.spawn(["control", "stream", "-u", udid, ...flags, "--interval-ms", "0"]);
       this.streamProcess = proc;
-
-      proc.stderr.on("data", (chunk: Buffer) => {
-        stderrBuffer += chunk.toString();
+      proc.stdin.on("error", () => {
+        if (this.streamProcess === proc) proc.kill();
       });
 
+      proc.stderr.on("data", (chunk: Buffer) => {
+        stderrBuffer = (stderrBuffer + chunk.toString()).slice(-4096);
+      });
+
+      const cancelTimeout = this.awaitFirstFrame(proc, () => {
+        if (this.hadVideo) {
+          const mirror = this.resolveNativeMirrorExe();
+          this.handleFailure(udid, "Waiting for iPhone", () => mirror
+            ? this.spawnNativeHevcMirror(mirror, udid) : void this.spawnCliControlStream(udid));
+        } else this.store.markError("No video from backup stream. Unlock iPhone and retry.");
+      });
       const reader = readline.createInterface({ input: proc.stdout });
       reader.on("line", (line: string) => {
         if (this.streamProcess !== proc) return;
-        if (line === "READY") {
-          this.consecutiveFailures = 0;
-          this.store.markConnected(this.route);
-          return;
-        }
-        if (line.startsWith("FRAME ")) {
+        if (line.startsWith("FRAME ") && line.slice(6).trim()) {
+          if (!receivedFrame) cancelTimeout();
+          this.hadVideo = true;
           receivedFrame = true;
           this.consecutiveFailures = 0;
           this.store.markConnected(this.route);
@@ -309,9 +360,11 @@ export class DeviceStreamSession implements vscode.Disposable {
     void pump();
   }
 
+  private startPoint?: number[];
+
   private handleTouchLine(line: string): void {
     const dev = this.store.activeDevice;
-    if (!dev) {
+    if (!dev || this.store.snapshot.phase !== "connected") {
       return;
     }
 
@@ -321,7 +374,18 @@ export class DeviceStreamSession implements vscode.Disposable {
     }
 
     // Translate tap/swipe for CLI fallback
-    const parts = line.split(/\s+/);
+    let parts = line.split(/\s+/);
+    if (parts[0] === "down") {
+      this.startPoint = parts.slice(1, 3).map(Number);
+      return;
+    }
+    if (parts[0] === "up" && this.startPoint) {
+      const [x, y] = this.startPoint;
+      this.startPoint = undefined;
+      parts = Math.hypot(Number(parts[1])-x, Number(parts[2])-y) < 0.005
+        ? ["tap", String(x), String(y)]
+        : ["swipe", String(x), String(y), parts[1], parts[2]];
+    }
     if (parts[0] === "tap" && parts.length >= 3) {
       if (this.streamProcess && this.streamProcess.stdin.writable) {
         this.streamProcess.stdin.write(`tap ${parts[1]} ${parts[2]}\n`);
@@ -340,7 +404,7 @@ export class DeviceStreamSession implements vscode.Disposable {
   private handleFailure(udid: string, rawMessage: string, retryCallback: () => void): void {
     this.consecutiveFailures++;
     const formatted = DeviceErrorFormatter.format(rawMessage);
-    if (this.consecutiveFailures >= 3) {
+    if (!this.hadVideo && this.consecutiveFailures >= 3) {
       this.fallbackRunning = false;
       this.store.markError(formatted);
       return;
@@ -350,10 +414,11 @@ export class DeviceStreamSession implements vscode.Disposable {
       if (this.activeUdid === udid) {
         retryCallback();
       }
-    }, 2000);
+    }, Math.min(12000, 1000 * 2 ** Math.min(4, this.consecutiveFailures - 1)));
   }
 
   public stop(): void {
+    this.startPoint = undefined;
     this.generation++;
     clearTimeout(this.monitor);
     this.route = undefined;

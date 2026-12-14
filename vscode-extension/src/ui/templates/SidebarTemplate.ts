@@ -1,10 +1,10 @@
 import { ConnectionSnapshot, IOSDevice } from "../../core/models";
 
 export class SidebarTemplate {
-  public render(snapshot: ConnectionSnapshot, devices: readonly IOSDevice[], scanning: boolean, mode = "auto"): string {
+  public render(snapshot: ConnectionSnapshot, devices: readonly IOSDevice[], scanning: boolean, mode = "auto", route?: string): string {
     const active = snapshot.device;
     const bodyHtml = active
-      ? this.renderConnectedState(snapshot, active, mode)
+      ? this.renderConnectedState(snapshot, active, mode, scanning, route)
       : this.renderDevicePickerState(devices, scanning);
 
     return `<!DOCTYPE html>
@@ -139,7 +139,7 @@ export class SidebarTemplate {
 </html>`;
   }
 
-  private renderConnectedState(snapshot: ConnectionSnapshot, device: IOSDevice, mode: string): string {
+  private renderConnectedState(snapshot: ConnectionSnapshot, device: IOSDevice, mode: string, scanning: boolean, route?: string): string {
     return `
       <div class="card">
         <div class="row">
@@ -162,6 +162,7 @@ export class SidebarTemplate {
         <div style="margin-top:6px;color:var(--vscode-descriptionForeground)">
           ${mode === "auto" ? "Prefer USB, then Wi-Fi" : mode === "usb" ? "USB cable only" : "Wi-Fi only, even with USB connected"}
         </div>
+        ${mode !== "usb" ? `<button class="ghost full" data-cmd="editIp" style="margin-top:6px">${device.address ? "Edit Wi-Fi IP: " + this.escape(device.address) : "Enter Wi-Fi IP"}</button>` : ""}
         ${
           snapshot.phase === "error"
             ? `<button class="secondary full" data-cmd="retry" style="margin-top:8px">Retry Connection</button>`
@@ -169,8 +170,11 @@ export class SidebarTemplate {
         }
       </div>
       <div class="actions">
-        <button class="primary" data-cmd="runLive">Run Live</button>
-        <button class="secondary" data-cmd="preview">Open Preview</button>
+        <button class="primary" data-cmd="preview">Open Preview</button>
+        <button class="secondary" data-cmd="devices">Switch or manage devices</button>
+        <div class="section-label" style="margin:12px 0 0">Development</div>
+        <button class="secondary" data-cmd="${route ? "runLive" : "scan"}" ${scanning ? "disabled" : ""}>${scanning ? "Checking devices..." : route ? "Run App via " + route : "Refresh devices"}</button>
+        <div class="muted">${route ? "Install this project and rebuild on save." : mode === "wifi" ? "Preview only. Enable Wi-Fi sync or select USB and connect the cable to install apps." : "Connect this device over USB or enable Wi-Fi sync to install apps."}</div>
         <button class="ghost full" data-cmd="debug">Configure F5 Debug</button>
       </div>
     `;
@@ -180,14 +184,14 @@ export class SidebarTemplate {
     const listHtml = scanning
       ? `<div class="muted">Scanning USB / Wi-Fi...</div>`
       : devices.length === 0
-        ? `<div class="muted">No iPhone detected. Plug in via USB and trust this PC.</div>`
+        ? `<div class="muted">No devices found. Enter the IP of a paired iPhone on the same Wi-Fi network or connect via USB.</div>`
         : `<div class="dev-list">
             ${devices
               .map(
                 (d) => `
               <button class="dev-item" data-udid="${this.escape(d.udid)}">
                 <span>${this.escape(d.name)}</span>
-                <span class="tag">${this.escape(d.transport)}</span>
+                <span class="tag">${this.escape(d.transport === "saved" ? "Saved: " + (d.address || d.udid.slice(-6)) : d.transport)}</span>
               </button>`
               )
               .join("")}
@@ -198,8 +202,10 @@ export class SidebarTemplate {
         <span class="dot disconnected"></span>
         <span>Disconnected</span>
       </div>
-      <div class="section-label">Select iOS Device</div>
+      <div class="section-label">Saved &amp; discovered devices</div>
       ${listHtml}
+      <button class="secondary full" data-cmd="devices">Manage devices</button>
+      <button class="primary full" data-cmd="wifi" style="margin-top:8px">Connect via Wi-Fi</button>
       <button class="secondary full" data-cmd="scan" style="margin-top:8px">Refresh Devices</button>
     `;
   }

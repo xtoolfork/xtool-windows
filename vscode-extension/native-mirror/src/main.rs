@@ -132,12 +132,14 @@ async fn lockdown_tcp_tunnel(
     }
     let keepalive = tokio::spawn(async move {
         let _lockdown = lockdown;
-        while heartbeat.get_marco(15).await.is_ok() {
+        let mut timeout = 60;
+        while let Ok(interval) = heartbeat.get_marco(timeout).await {
+            timeout = interval.clamp(15, 120) + 10;
             if heartbeat.send_polo().await.is_err() {
                 break;
             }
         }
-        std::future::pending::<()>().await;
+        eprintln!("Wi-Fi heartbeat ended");
     });
 
     let proxy = CoreDeviceProxy::new(device)
@@ -331,6 +333,10 @@ async fn run_mirror(
     // 1. USB (or Wi-Fi without a PIN) -> CoreDeviceProxy -> userspace TCP/UDP tunnel -> RSD
     let (mut adapter, mut handshake, _keepalive) = open_tunnel(udid, address, transport).await?;
 
+    if let Some(model) = handshake.properties.get("ProductType").and_then(plist::Value::as_string) {
+        eprintln!("MODEL {model}");
+    }
+
     // 2. Negotiate 60 FPS DisplayService HEVC stream
     const FEATURES: u64 = 140;
     let mut display = DisplayServiceClient::connect_rsd(&mut adapter, &mut handshake)
@@ -401,7 +407,11 @@ async fn run_mirror(
         .map_err(|e| format!("UniversalHidService: {e}"))?;
 
     // 3. Spawn ultra-low-latency FFmpeg HEVC -> MJPEG pipe decoder
-    let scale_filter = format!("scale={scale_w}:-2:flags=fast_bilinear");
+    let scale_filter = if scale_w == 0 {
+        String::from("null")
+    } else {
+        format!("scale={scale_w}:-2:flags=lanczos")
+    };
     let mut ffmpeg = Command::new(ffmpeg_bin)
         .args([
             "-hide_banner",
@@ -412,7 +422,8 @@ async fn run_mirror(
             "-flags2",
             "fast",
             "-fflags",
-            "nobuffer+discardcorrupt",
+            // Keep the first keyframe consumed during probing.
+            "discardcorrupt",
             "-probesize",
             "32",
             "-analyzeduration",
@@ -428,7 +439,7 @@ async fn run_mirror(
             "-c:v",
             "mjpeg",
             "-q:v",
-            "4",
+            "2",
             "-f",
             "image2pipe",
             "pipe:1",
@@ -457,12 +468,14 @@ async fn run_mirror(
     let mut last_sr_ntp: u32 = 0;
     let start_instant = Instant::now();
 
+    let mut last_packet = Instant::now();
+    let mut last_frame = Instant::now();
     let mut rctl_tick = tokio::time::interval(Duration::from_millis(50));
     let mut liveness_tick = tokio::time::interval(Duration::from_millis(450));
 
     loop {
         tokio::select! {
-            biased;
+
 
             Some(cmd) = hid_rx.recv() => {
                 match cmd {
@@ -497,6 +510,7 @@ async fn run_mirror(
                     Ok(d) => d,
                     Err(e) => return Err(format!("video UDP recv: {e}")),
                 };
+                last_packet = Instant::now();
                 remote_port = dg.source_port;
 
                 if is_rtcp(&dg.data) {
@@ -519,6 +533,7 @@ async fn run_mirror(
                 depack.push(pkt.sequence_number, pkt.timestamp, pkt.payload);
 
                 if pkt.marker {
+                    last_frame = Instant::now();
                     frame_count = frame_count.wrapping_add(1);
                     let ack = build_frame_ack(our_ssrc, pkt.timestamp);
                     let _ = video_sock.send_to(remote_port, ack).await;
@@ -547,6 +562,10 @@ async fn run_mirror(
             }
 
             _ = liveness_tick.tick() => {
+                if last_packet.elapsed() > Duration::from_secs(15) {
+                    let _ = ffmpeg.kill();
+                    return Err("Video tunnel stopped responding".into());
+                }
                 let blocks = if media_ssrc != 0 {
                     vec![ReportBlock {
                         source_ssrc: media_ssrc,
@@ -557,7 +576,7 @@ async fn run_mirror(
                 } else {
                     vec![]
                 };
-                let pkt = if !depack.has_parameter_sets() && media_ssrc != 0 {
+                let pkt = if (!depack.has_parameter_sets() || last_frame.elapsed() > Duration::from_secs(3)) && media_ssrc != 0 {
                     fir_seq = fir_seq.wrapping_add(1);
                     build_keyframe_request(our_ssrc, "xtool@windows", media_ssrc, &blocks, fir_seq)
                 } else {

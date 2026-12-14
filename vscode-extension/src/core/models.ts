@@ -21,7 +21,8 @@ export class IOSDevice {
   public constructor(
     public readonly name: string,
     public readonly transport: string,
-    public readonly udid: string
+    public readonly udid: string,
+    public readonly address?: string
   ) {}
 
   public static fromCliLine(rawLine: string): IOSDevice | null {
@@ -95,6 +96,7 @@ export class ConnectionSnapshot {
     return (
       this.phase === other.phase &&
       this.device?.udid === other.device?.udid &&
+      this.device?.address === other.device?.address &&
       this.detail === other.detail
     );
   }

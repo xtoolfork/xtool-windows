@@ -11,6 +11,7 @@ export class PreviewPanelController implements vscode.Disposable {
   private session: DeviceStreamSession | undefined;
   private readonly relay = new LocalFrameRelayServer();
   private panelDisposables: vscode.Disposable[] = [];
+  private sessionId = 0;
   private activeUdid: string | undefined;
   private readonly storeSubscription: vscode.Disposable;
 
@@ -57,6 +58,7 @@ export class PreviewPanelController implements vscode.Disposable {
     const snap = this.store.snapshot;
     this.pushStateToWebview(snap);
     const udid = snap.device?.udid;
+    this.sessionId = this.store.sessionId;
     this.activeUdid = udid;
     if (udid) {
       this.session?.start(udid);
@@ -71,7 +73,8 @@ export class PreviewPanelController implements vscode.Disposable {
     this.pushStateToWebview(snap);
 
     const newUdid = snap.device?.udid;
-    if (newUdid !== this.activeUdid || snap.phase === "connecting") {
+    if (newUdid !== this.activeUdid || this.sessionId !== this.store.sessionId) {
+      this.sessionId = this.store.sessionId;
       this.activeUdid = newUdid;
       this.session?.stop();
       if (newUdid) {
@@ -83,7 +86,7 @@ export class PreviewPanelController implements vscode.Disposable {
   private pushStateToWebview(snap: ConnectionSnapshot): void {
     this.panel?.webview.postMessage({
       type: "state",
-      snapshot: snap.toJSON()
+      snapshot: { ...snap.toJSON(), sessionId: this.store.sessionId, model: this.store.model, runRoute: this.store.runRoute }
     });
   }
 
