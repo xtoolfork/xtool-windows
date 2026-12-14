@@ -14,6 +14,7 @@ struct ControlCommand: AsyncParsableCommand {
         abstract: "See and drive a device's screen: screenshots, taps, swipes, typing (iOS 17+)",
         subcommands: [
             ScreenshotCommand.self,
+            StreamCommand.self,
             TapCommand.self,
             SwipeCommand.self,
             TypeCommand.self,
@@ -67,6 +68,73 @@ struct ControlCommand: AsyncParsableCommand {
             let image = try session.screenshot(jpeg: jpeg)
             try image.write(to: URL(fileURLWithPath: output))
             d.out.print("Saved \(output) (\(image.count / 1024) KB)")
+        }
+    }
+
+    struct StreamCommand: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "stream",
+            abstract: "Stream continuous PNG frames over stdout and accept tap/swipe/type/button commands on stdin"
+        )
+
+        @OptionGroup var connectionOptions: ConnectionOptions
+        @OptionGroup var target: ControlCommand.Target
+
+        @Option(help: "Minimum delay between frames in milliseconds")
+        var intervalMs: UInt64 = 50
+
+        func run() async throws {
+            let session = try await ControlCommand.session(connectionOptions, target)
+            let lock = NSLock()
+
+            let inputThread = Thread {
+                while let raw = Swift.readLine() {
+                    let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if line.isEmpty { continue }
+                    let parts = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
+                    guard let cmd = parts.first else { continue }
+                    lock.lock()
+                    defer { lock.unlock() }
+                    switch cmd {
+                    case "tap" where parts.count >= 3:
+                        if let x = Double(parts[1]), let y = Double(parts[2]) {
+                            try? session.tap(x: x, y: y)
+                        }
+                    case "swipe" where parts.count >= 5:
+                        if let x1 = Double(parts[1]), let y1 = Double(parts[2]),
+                           let x2 = Double(parts[3]), let y2 = Double(parts[4]) {
+                            try? session.swipe(from: (x1, y1), to: (x2, y2), steps: 14)
+                        }
+                    case "type":
+                        let rest = line.dropFirst(4).trimmingCharacters(in: .whitespaces)
+                        if !rest.isEmpty {
+                            try? session.type(rest)
+                        }
+                    case "button" where parts.count >= 2:
+                        if let btn = ButtonCommand.Button(rawValue: String(parts[1])) {
+                            try? session.pressButton(usagePage: 0x0C, usage: btn.usage, holdMilliseconds: 100)
+                        }
+                    default:
+                        break
+                    }
+                }
+            }
+            inputThread.start()
+
+            d.out.print("READY", flush: true)
+            while !Task.isCancelled {
+                let frameData: Data? = lock.withLock {
+                    try? session.screenshot(jpeg: false)
+                }
+                if let frameData {
+                    FileHandle.standardOutput.write(Data("FRAME ".utf8))
+                    FileHandle.standardOutput.write(frameData.base64EncodedData())
+                    FileHandle.standardOutput.write(Data("\n".utf8))
+                }
+                if intervalMs > 0 {
+                    try await Task.sleep(nanoseconds: intervalMs * 1_000_000)
+                }
+            }
         }
     }
 

@@ -1,0 +1,58 @@
+{
+  "SwiftUI View": {
+    "prefix": "swiftuiview",
+    "body": [
+      "import SwiftUI",
+      "",
+      "struct ${1:ContentView}: View {",
+      "    var body: some View {",
+      "        NavigationStack {",
+      "            VStack(spacing: 16) {",
+      "                Image(systemName: \"${2:sparkles}\")",
+      "                    .font(.largeTitle)",
+      "                    .foregroundStyle(.blue)",
+      "                Text(\"${3:Hello from xtool on Windows!}\")",
+      "                    .font(.title2)",
+      "                    .bold()",
+      "                Button(\"${4:Get Started}\") {",
+      "                    $0",
+      "                }",
+      "                .buttonStyle(.borderedProminent)",
+      "            }",
+      "            .padding()",
+      "            .navigationTitle(\"${5:My App}\")",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "description": "Create a new SwiftUI View ready for xtool Live Preview"
+  },
+  "SwiftUI VStack": {
+    "prefix": "vstack",
+    "body": [
+      "VStack(spacing: ${1:12}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "SwiftUI VStack container"
+  },
+  "SwiftUI HStack": {
+    "prefix": "hstack",
+    "body": [
+      "HStack(spacing: ${1:10}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "SwiftUI HStack container"
+  },
+  "SwiftUI Prominent Button": {
+    "prefix": "xtoolbtn",
+    "body": [
+      "Button(\"${1:Tap Me}\") {",
+      "    $0",
+      "}",
+      ".buttonStyle(.borderedProminent)"
+    ],
+    "description": "SwiftUI borderedProminent Button"
+  }
+}

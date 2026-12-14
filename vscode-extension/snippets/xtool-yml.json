@@ -1,0 +1,12 @@
+{
+  "xtool.yml Template": {
+    "prefix": "xtoolyml",
+    "body": [
+      "version: 1",
+      "appid: com.${1:example}.${2:myapp}",
+      "product: ${3:MyApp}",
+      "$0"
+    ],
+    "description": "Minimal xtool.yml configuration for iOS apps"
+  }
+}

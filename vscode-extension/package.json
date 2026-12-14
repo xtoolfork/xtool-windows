@@ -1,0 +1,111 @@
+{
+  "name": "xtool-windows",
+  "displayName": "xtool",
+  "description": "Minimalist iOS development on Windows with xtool — connect device, live preview, and live reload.",
+  "version": "0.5.0",
+  "publisher": "xtoolfork",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xtoolfork/xtool-windows"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Debuggers"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "xtool-sidebar",
+          "title": "xtool",
+          "icon": "media/xtool-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "xtool-sidebar": [
+        {
+          "id": "xtool.sidebarView",
+          "type": "webview",
+          "name": "xtool"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "xtool.connectDevice",
+        "title": "xtool: Connect iOS Device"
+      },
+      {
+        "command": "xtool.disconnectDevice",
+        "title": "xtool: Disconnect Device"
+      },
+      {
+        "command": "xtool.openLivePreview",
+        "title": "xtool: Open Live Preview",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "xtool.devLive",
+        "title": "xtool: Run Live on Device",
+        "icon": "$(play)"
+      },
+      {
+        "command": "xtool.setupDebug",
+        "title": "xtool: Configure F5 Debugging"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "when": "xtool.deviceConnected && (editorLangId == swift || editorLangId == dart || resourceFilename == xtool.yml)",
+          "command": "xtool.openLivePreview",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "xtool",
+      "properties": {
+        "xtool.executablePath": {
+          "type": "string",
+          "default": "xtool",
+          "description": "Path to xtool.exe."
+        },
+        "xtool.mirrorIntervalMs": {
+          "type": "number",
+          "default": 750,
+          "description": "Screen refresh interval in milliseconds."
+        }
+      }
+    },
+    "snippets": [
+      {
+        "language": "swift",
+        "path": "./snippets/swiftui.json"
+      },
+      {
+        "language": "yaml",
+        "path": "./snippets/xtool-yml.json"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc",
+    "package": "vsce package --no-dependencies --allow-missing-repository -o xtool-windows.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^2.24.0",
+    "typescript": "^5.4.2"
+  }
+}
