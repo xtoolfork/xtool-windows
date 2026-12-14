@@ -1,0 +1,201 @@
+import { ConnectionSnapshot, IOSDevice } from "../../core/models";
+
+export class SidebarTemplate {
+  public render(snapshot: ConnectionSnapshot, devices: readonly IOSDevice[], scanning: boolean): string {
+    const active = snapshot.device;
+    const bodyHtml = active
+      ? this.renderConnectedState(snapshot, active)
+      : this.renderDevicePickerState(devices, scanning);
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 12px;
+    font-family: var(--vscode-font-family);
+    font-size: 12px;
+    color: var(--vscode-foreground);
+    background: transparent;
+  }
+  .status-banner {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    margin-bottom: 10px;
+  }
+  .status-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    margin-top: 4px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--vscode-descriptionForeground);
+  }
+  .dot.connecting, .dot.reconnecting {
+    background: var(--vscode-editorWarning-foreground, #cca700);
+  }
+  .dot.connected {
+    background: var(--vscode-testing-iconPassed, #73c991);
+  }
+  .dot.error {
+    background: var(--vscode-errorForeground, #f14c4c);
+  }
+  .section-label {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    margin-bottom: 8px;
+  }
+  .muted {
+    color: var(--vscode-descriptionForeground);
+    line-height: 1.45;
+    padding: 8px 0;
+  }
+  .dev-list { display: flex; flex-direction: column; gap: 4px; }
+  .dev-item {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--vscode-list-hoverBackground, transparent);
+    color: var(--vscode-foreground);
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  .dev-item:hover { border-color: var(--vscode-focusBorder); }
+  .tag { font-size: 10px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+  .card {
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .title { font-weight: 600; font-size: 12px; }
+  .actions { display: flex; flex-direction: column; gap: 6px; }
+  button {
+    height: 26px;
+    border-radius: 3px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 0 10px;
+  }
+  button.primary {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: none;
+  }
+  button.primary:hover { background: var(--vscode-button-hoverBackground); }
+  button.secondary {
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: none;
+  }
+  button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  button.ghost {
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    border: 1px solid var(--vscode-panel-border);
+    height: 24px;
+    font-size: 11px;
+  }
+  button.ghost:hover { color: var(--vscode-foreground); }
+  .full { width: 100%; }
+</style>
+</head>
+<body>
+  ${bodyHtml}
+  <script>
+    const vscode = acquireVsCodeApi();
+    document.querySelectorAll("[data-cmd]").forEach((el) => {
+      el.addEventListener("click", () => vscode.postMessage({ command: el.getAttribute("data-cmd") }));
+    });
+    document.querySelectorAll("[data-udid]").forEach((el) => {
+      el.addEventListener("click", () => vscode.postMessage({ command: "select", udid: el.getAttribute("data-udid") }));
+    });
+  </script>
+</body>
+</html>`;
+  }
+
+  private renderConnectedState(snapshot: ConnectionSnapshot, device: IOSDevice): string {
+    return `
+      <div class="card">
+        <div class="row">
+          <div>
+            <div class="title">${this.escape(device.name)}</div>
+            <div class="status-line">
+              <span class="dot ${snapshot.phase}"></span>
+              <span>${this.escape(snapshot.statusLabel)}</span>
+            </div>
+          </div>
+          <button class="ghost" data-cmd="disconnect">Disconnect</button>
+        </div>
+        ${
+          snapshot.phase === "error"
+            ? `<button class="secondary full" data-cmd="retry" style="margin-top:8px">Retry Connection</button>`
+            : ""
+        }
+      </div>
+      <div class="actions">
+        <button class="primary" data-cmd="runLive">Run Live</button>
+        <button class="secondary" data-cmd="preview">Open Preview</button>
+        <button class="ghost full" data-cmd="debug">Configure F5 Debug</button>
+      </div>
+    `;
+  }
+
+  private renderDevicePickerState(devices: readonly IOSDevice[], scanning: boolean): string {
+    const listHtml = scanning
+      ? `<div class="muted">Scanning USB / Wi-Fi...</div>`
+      : devices.length === 0
+        ? `<div class="muted">No iPhone detected. Plug in via USB and trust this PC.</div>`
+        : `<div class="dev-list">
+            ${devices
+              .map(
+                (d) => `
+              <button class="dev-item" data-udid="${this.escape(d.udid)}">
+                <span>${this.escape(d.name)}</span>
+                <span class="tag">${this.escape(d.transport)}</span>
+              </button>`
+              )
+              .join("")}
+          </div>`;
+
+    return `
+      <div class="status-banner">
+        <span class="dot disconnected"></span>
+        <span>Disconnected</span>
+      </div>
+      <div class="section-label">Select iOS Device</div>
+      ${listHtml}
+      <button class="secondary full" data-cmd="scan" style="margin-top:8px">Refresh Devices</button>
+    `;
+  }
+
+  private escape(value: string): string {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+}
