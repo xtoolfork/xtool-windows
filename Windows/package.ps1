@@ -11,6 +11,8 @@ $repo = Split-Path $PSScriptRoot -Parent
 $products = Join-Path $repo '.build/out/Products/Release-windows-x86_64'
 $readobj = (Get-Command llvm-readobj.exe).Source
 $search = @($products, $env:XTOOL_SWIFT_RUNTIME, (Join-Path $env:VCPKG_ROOT 'installed/x64-windows/bin'))
+$ideviceArtifact = Get-ChildItem (Join-Path $repo '.build/artifacts') -Recurse -Filter 'swift_idevice.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($ideviceArtifact) { $search += $ideviceArtifact.DirectoryName }
 if ($env:VCToolsRedistDir) {
     $search += (Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT').FullName
 }

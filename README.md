@@ -190,13 +190,6 @@ swift build -c release @XToolWinFlags
 - **Build & run unit tests:** `./Windows/build.ps1`
 - **Package a self-contained ZIP:** `./Windows/package.ps1` (requires Darwin toolset and OpenAppleMacrosServer archives in `Windows/out/`, available in the `windows-inputs-1` release).
 
-## Code Signing Policy
-
-Free code signing is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Committers and reviewers:** repository maintainers under the [`xtoolfork`](https://github.com/xtoolfork) organization.
-- **Privacy:** `xtool-windows` does not collect or transmit telemetry. Network requests are made only to Apple Developer services, GitHub Releases, or URLs explicitly configured by the user.
-
 ## Credits & License
 
 Originally created by [Kabir Oberai](https://github.com/kabiroberai) and contributors at **[xtool-org/xtool](https://github.com/xtool-org/xtool)**.  
