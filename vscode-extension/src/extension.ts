@@ -15,13 +15,13 @@ export class XtoolExtensionApplication implements vscode.Disposable {
   private readonly previewController: PreviewPanelController;
   private readonly disposables: vscode.Disposable[] = [];
 
-  public constructor() {
+  public constructor(extensionUri: vscode.Uri, state: vscode.Memento) {
     this.binary = new XtoolBinary();
-    this.store = new ConnectionStore();
+    this.store = new ConnectionStore(state);
     this.discovery = new DeviceDiscoveryService(this.binary);
     this.sidebarController = new SidebarViewController(this.store, this.discovery);
     this.statusBarController = new StatusBarController(this.store);
-    this.previewController = new PreviewPanelController(this.binary, this.store);
+    this.previewController = new PreviewPanelController(extensionUri, this.binary, this.store);
 
     this.disposables.push(
       this.binary,
@@ -96,7 +96,7 @@ export class XtoolExtensionApplication implements vscode.Disposable {
         return;
       }
     }
-    this.binary.runInTerminal(["dev", "run", "--live", "-u", this.store.activeDevice.udid]);
+    this.binary.runInTerminal(["dev", "run", "--live", "-u", this.store.activeDevice.udid, ...this.store.flags]);
     this.previewController.show();
   }
 
@@ -114,7 +114,7 @@ export class XtoolExtensionApplication implements vscode.Disposable {
 let app: XtoolExtensionApplication | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
-  app = new XtoolExtensionApplication();
+  app = new XtoolExtensionApplication(context.extensionUri, context.globalState);
   app.register();
   context.subscriptions.push(app);
 }

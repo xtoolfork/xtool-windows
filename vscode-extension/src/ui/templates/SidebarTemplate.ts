@@ -1,10 +1,10 @@
 import { ConnectionSnapshot, IOSDevice } from "../../core/models";
 
 export class SidebarTemplate {
-  public render(snapshot: ConnectionSnapshot, devices: readonly IOSDevice[], scanning: boolean): string {
+  public render(snapshot: ConnectionSnapshot, devices: readonly IOSDevice[], scanning: boolean, mode = "auto"): string {
     const active = snapshot.device;
     const bodyHtml = active
-      ? this.renderConnectedState(snapshot, active)
+      ? this.renderConnectedState(snapshot, active, mode)
       : this.renderDevicePickerState(devices, scanning);
 
     return `<!DOCTYPE html>
@@ -125,6 +125,9 @@ export class SidebarTemplate {
   ${bodyHtml}
   <script>
     const vscode = acquireVsCodeApi();
+    document.querySelectorAll("[data-mode]").forEach(el => {
+      el.onclick = () => vscode.postMessage({ command: "transport", mode: el.dataset.mode });
+    });
     document.querySelectorAll("[data-cmd]").forEach((el) => {
       el.addEventListener("click", () => vscode.postMessage({ command: el.getAttribute("data-cmd") }));
     });
@@ -136,7 +139,7 @@ export class SidebarTemplate {
 </html>`;
   }
 
-  private renderConnectedState(snapshot: ConnectionSnapshot, device: IOSDevice): string {
+  private renderConnectedState(snapshot: ConnectionSnapshot, device: IOSDevice, mode: string): string {
     return `
       <div class="card">
         <div class="row">
@@ -148,6 +151,16 @@ export class SidebarTemplate {
             </div>
           </div>
           <button class="ghost" data-cmd="disconnect">Disconnect</button>
+        </div>
+        <div style="margin:12px 0 6px">Connection</div>
+        <div role="group" aria-label="Connection" style="display:flex;gap:4px">
+          ${["auto", "usb", "wifi"].map((key, i) =>
+            `<button style="flex:1;padding:6px 2px" class="${key === mode ? "primary" : "secondary"}"
+              data-mode="${key}" aria-pressed="${key === mode}">${["Auto","USB","Wi-Fi"][i]}</button>`
+          ).join("")}
+        </div>
+        <div style="margin-top:6px;color:var(--vscode-descriptionForeground)">
+          ${mode === "auto" ? "Prefer USB, then Wi-Fi" : mode === "usb" ? "USB cable only" : "Wi-Fi only, even with USB connected"}
         </div>
         ${
           snapshot.phase === "error"

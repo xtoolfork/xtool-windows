@@ -60,8 +60,8 @@ export class ConnectionSnapshot {
     return new ConnectionSnapshot("connecting", device, detail);
   }
 
-  public static connected(device: IOSDevice): ConnectionSnapshot {
-    return new ConnectionSnapshot("connected", device, "Connected");
+  public static connected(device: IOSDevice, transport?: string): ConnectionSnapshot {
+    return new ConnectionSnapshot("connected", device, transport ? `Connected via ${transport}` : "Connected");
   }
 
   public static reconnecting(device: IOSDevice, detail?: string): ConnectionSnapshot {
@@ -81,7 +81,7 @@ export class ConnectionSnapshot {
       case "connecting":
         return "Connecting...";
       case "connected":
-        return "Connected";
+        return this.detail || "Connected";
       case "reconnecting":
         return "Reconnecting...";
       case "error":

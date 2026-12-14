@@ -22,7 +22,7 @@ export class StatusBarController implements vscode.Disposable {
         this.item.command = "xtool.openLivePreview";
         break;
       case "connected":
-        this.item.text = `$(device-mobile) ${deviceName}: Connected`;
+        this.item.text = `$(device-mobile) ${deviceName}: ${snapshot.statusLabel}`;
         this.item.tooltip = "iPhone connected — click to open Live Preview";
         this.item.command = "xtool.openLivePreview";
         break;

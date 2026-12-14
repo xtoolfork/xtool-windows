@@ -1,5 +1,6 @@
 src/**
 node_modules/**
+native-mirror/**
 tsconfig.json
 .gitignore
 *.vsix

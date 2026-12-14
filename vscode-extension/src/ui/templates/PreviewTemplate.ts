@@ -1,9 +1,10 @@
 export class PreviewTemplate {
-  public render(): string {
+  public render(wsPort: number): string {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; connect-src ws://127.0.0.1:${wsPort}; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
 <style>
   * { box-sizing: border-box; user-select: none; }
   body {
@@ -174,6 +175,7 @@ export class PreviewTemplate {
   canvas {
     display: none;
     cursor: pointer;
+    touch-action: none;
   }
   .overlay-state {
     position: absolute;
@@ -243,6 +245,7 @@ export class PreviewTemplate {
 
   <script>
     const vscode = acquireVsCodeApi();
+    const WS_PORT = ${wsPort};
     const hdr = document.getElementById("hdr");
     const stateDot = document.getElementById("stateDot");
     const stateText = document.getElementById("stateText");
@@ -258,15 +261,15 @@ export class PreviewTemplate {
     const ovText = document.getElementById("ovText");
     const ovRetryBtn = document.getElementById("ovRetryBtn");
 
-    let nativeW = 1170;
-    let nativeH = 2532;
+    let nativeW = 585;
+    let nativeH = 1266;
     let hasFrame = false;
     let currentSnap = { phase: "disconnected", device: null };
-    let dragStart = null;
     let frameTimes = [];
     let currentFps = 0;
 
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance" });
+    // WebGL2 GPU Hardware Mipmap Renderer
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, desynchronized: true, powerPreference: "high-performance" });
     let glTex = null;
     if (gl) {
       const vs = gl.createShader(gl.VERTEX_SHADER);
@@ -290,6 +293,73 @@ export class PreviewTemplate {
       if (aniso) {
         const maxA = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
         gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+      }
+    }
+
+    // Latest-slot lock-free frame decoder (always renders newest frame, zero queue lag!)
+    let latestBlob = null;
+    let decoding = false;
+
+    async function pumpDecode() {
+      if (decoding || !latestBlob) return;
+      decoding = true;
+      while (latestBlob) {
+        const blob = latestBlob;
+        latestBlob = null;
+        try {
+          const bmp = await createImageBitmap(blob);
+          const sizeChanged = bmp.width !== nativeW || bmp.height !== nativeH;
+          nativeW = bmp.width || 585;
+          nativeH = bmp.height || 1266;
+          if (!hasFrame) {
+            hasFrame = true;
+            canvas.style.display = "block";
+            island.style.display = "block";
+          }
+          if (currentSnap.phase === "connected") {
+            overlay.style.display = "none";
+          }
+          if (sizeChanged) layoutViewport();
+
+          if (gl) {
+            gl.bindTexture(gl.TEXTURE_2D, glTex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+            gl.generateMipmap(gl.TEXTURE_2D);
+            gl.viewport(0, 0, canvas.width, canvas.height);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          }
+          bmp.close();
+
+          const now = performance.now();
+          frameTimes.push(now);
+          while (frameTimes.length > 0 && now - frameTimes[0] > 1000) frameTimes.shift();
+          if (frameTimes.length !== currentFps) {
+            currentFps = frameTimes.length;
+            updateHeaderLabel();
+          }
+        } catch {}
+      }
+      decoding = false;
+    }
+
+    // Direct Binary WebSocket to Extension Host (bypasses VS Code JSON IPC!)
+    let ws = null;
+    function connectWs() {
+      ws = new WebSocket("ws://127.0.0.1:" + WS_PORT);
+      ws.binaryType = "blob";
+      ws.onmessage = (ev) => {
+        latestBlob = ev.data;
+        pumpDecode();
+      };
+      ws.onclose = () => {
+        setTimeout(connectWs, 500);
+      };
+    }
+    connectWs();
+
+    function sendWsTouch(cmd) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(cmd);
       }
     }
 
@@ -383,39 +453,11 @@ export class PreviewTemplate {
 
     window.addEventListener("resize", layoutViewport);
 
-    async function renderFrameDataUrl(dataUrl) {
-      try {
-        const res = await fetch(dataUrl);
-        const blob = await res.blob();
-        const bmp = await createImageBitmap(blob);
-        const sizeChanged = bmp.width !== nativeW || bmp.height !== nativeH;
-        nativeW = bmp.width || 1170;
-        nativeH = bmp.height || 2532;
-        hasFrame = true;
-        canvas.style.display = "block";
-        island.style.display = "block";
-        if (currentSnap.phase === "connected") {
-          overlay.style.display = "none";
-        }
-        if (sizeChanged) layoutViewport();
-
-        if (gl) {
-          gl.bindTexture(gl.TEXTURE_2D, glTex);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.viewport(0, 0, canvas.width, canvas.height);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
-        bmp.close();
-
-        const now = performance.now();
-        frameTimes.push(now);
-        while (frameTimes.length > 0 && now - frameTimes[0] > 1000) frameTimes.shift();
-        currentFps = frameTimes.length;
-        updateHeaderLabel();
-      } catch {}
-      vscode.postMessage({ command: "frameAck" });
-    }
+    // Real-time 60Hz live finger tracking (down -> move -> up)
+    let pointerActive = false;
+    let downX = 0, downY = 0, downTime = 0;
+    let moved = false;
+    let lastMoveSent = 0;
 
     function norm(cx, cy) {
       const r = canvas.getBoundingClientRect();
@@ -425,26 +467,52 @@ export class PreviewTemplate {
       };
     }
 
-    canvas.addEventListener("mousedown", (e) => {
-      dragStart = { cx: e.clientX, cy: e.clientY, ...norm(e.clientX, e.clientY) };
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointerActive = true;
+      moved = false;
+      downX = e.clientX;
+      downY = e.clientY;
+      downTime = performance.now();
+      const p = norm(e.clientX, e.clientY);
+      sendWsTouch("down " + p.x.toFixed(4) + " " + p.y.toFixed(4));
     });
-    window.addEventListener("mouseup", (e) => {
-      if (!dragStart) return;
-      const end = norm(e.clientX, e.clientY);
-      if (Math.hypot(e.clientX - dragStart.cx, e.clientY - dragStart.cy) < 8) {
-        vscode.postMessage({ command: "tap", x: dragStart.x, y: dragStart.y });
-      } else {
-        vscode.postMessage({ command: "swipe", x1: dragStart.x, y1: dragStart.y, x2: end.x, y2: end.y });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!pointerActive) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) {
+        moved = true;
       }
-      dragStart = null;
+      const now = performance.now();
+      if (now - lastMoveSent >= 14) {
+        lastMoveSent = now;
+        const p = norm(e.clientX, e.clientY);
+        sendWsTouch("move " + p.x.toFixed(4) + " " + p.y.toFixed(4));
+      }
     });
+
+    const finishPointer = (e) => {
+      if (!pointerActive) return;
+      pointerActive = false;
+      const p = norm(e.clientX, e.clientY);
+      const heldMs = performance.now() - downTime;
+      // iOS backboardd ignores ultra-short taps (<80ms); hold quick mouse clicks cleanly to ~110ms
+      if (!moved && heldMs < 110) {
+        setTimeout(() => {
+          sendWsTouch("up " + p.x.toFixed(4) + " " + p.y.toFixed(4));
+        }, Math.round(110 - heldMs));
+      } else {
+        sendWsTouch("up " + p.x.toFixed(4) + " " + p.y.toFixed(4));
+      }
+    };
+
+    canvas.addEventListener("pointerup", finishPointer);
+    canvas.addEventListener("pointercancel", finishPointer);
 
     window.addEventListener("message", (ev) => {
       const m = ev.data;
       if (m.type === "state") {
         applyState(m.snapshot);
-      } else if (m.type === "frame") {
-        renderFrameDataUrl(m.dataUrl);
       }
     });
   </script>

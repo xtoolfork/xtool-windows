@@ -2,7 +2,7 @@
   "name": "xtool-windows",
   "displayName": "xtool",
   "description": "Minimalist iOS development on Windows with xtool — connect device, live preview, and live reload.",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "publisher": "xtoolfork",
   "license": "MIT",
   "repository": {

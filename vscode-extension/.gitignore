@@ -1,3 +1,6 @@
 node_modules/
 dist/
 *.vsix
+native-mirror/target/
+native-mirror/Cargo.lock
+bin/

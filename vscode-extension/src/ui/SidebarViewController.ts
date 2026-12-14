@@ -50,6 +50,12 @@ export class SidebarViewController implements vscode.WebviewViewProvider, vscode
         }
         break;
       }
+      case "transport":
+        if (this.store.activeDevice && ["auto", "usb", "wifi"].includes(msg.mode)) {
+          this.store.setMode(msg.mode);
+          await vscode.commands.executeCommand("xtool.openLivePreview");
+        }
+        break;
       case "disconnect":
         this.store.disconnect();
         break;
@@ -78,7 +84,7 @@ export class SidebarViewController implements vscode.WebviewViewProvider, vscode
     this.view.webview.html = this.template.render(
       this.store.snapshot,
       this.discoveredDevices,
-      this.isScanning
+      this.isScanning, this.store.mode
     );
   }
 

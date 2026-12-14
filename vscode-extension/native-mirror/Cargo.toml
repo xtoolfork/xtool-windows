@@ -1,0 +1,25 @@
+[package]
+name = "xtool-mirror"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+idevice = { version = "=0.1.68", default-features = false, features = [
+    "rustcrypto",
+    "usbmuxd",
+    "tcp",
+    "tunnel_tcp_stack",
+    "core_device_proxy",
+    "remote_pairing",
+    "rsd",
+    "display_stream",
+    "heartbeat",
+] }
+plist = "1.7"
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1.44", features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"

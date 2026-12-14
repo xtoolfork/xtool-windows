@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { ConnectionStore } from "../core/ConnectionStore";
 import { DeviceStreamSession } from "../core/DeviceStreamSession";
+import { LocalFrameRelayServer } from "../core/LocalFrameRelayServer";
 import { ConnectionSnapshot } from "../core/models";
 import { XtoolBinary } from "../core/XtoolBinary";
 import { PreviewTemplate } from "./templates/PreviewTemplate";
@@ -8,11 +9,13 @@ import { PreviewTemplate } from "./templates/PreviewTemplate";
 export class PreviewPanelController implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private session: DeviceStreamSession | undefined;
+  private readonly relay = new LocalFrameRelayServer();
   private panelDisposables: vscode.Disposable[] = [];
   private activeUdid: string | undefined;
   private readonly storeSubscription: vscode.Disposable;
 
   public constructor(
+    private readonly extensionUri: vscode.Uri,
     private readonly binary: XtoolBinary,
     private readonly store: ConnectionStore,
     private readonly template: PreviewTemplate = new PreviewTemplate()
@@ -20,11 +23,14 @@ export class PreviewPanelController implements vscode.Disposable {
     this.storeSubscription = this.store.onDidChange((snap) => this.handleSnapshotChange(snap));
   }
 
-  public show(): void {
+  public async show(): Promise<void> {
     if (this.panel) {
+      if (this.store.snapshot.phase === "error") this.session?.restart();
       this.panel.reveal(vscode.ViewColumn.Beside);
       return;
     }
+
+    const wsPort = await this.relay.start();
 
     this.panel = vscode.window.createWebviewPanel(
       "xtoolLivePreview",
@@ -33,18 +39,15 @@ export class PreviewPanelController implements vscode.Disposable {
       { enableScripts: true, retainContextWhenHidden: true }
     );
 
-    this.panel.webview.html = this.template.render();
-    this.session = new DeviceStreamSession(this.binary, this.store);
+    this.panel.webview.html = this.template.render(wsPort);
+    this.session = new DeviceStreamSession(this.extensionUri, this.binary, this.store, this.relay);
 
     this.panelDisposables.push(
       this.panel.onDidDispose(() => this.closePanel()),
       this.panel.onDidChangeViewState((e) => {
         this.session?.setPaused(!e.webviewPanel.visible);
       }),
-      this.panel.webview.onDidReceiveMessage((msg) => this.handleWebviewMessage(msg)),
-      this.session.onDidReceiveFrame((dataUrl) => {
-        this.panel?.webview.postMessage({ type: "frame", dataUrl });
-      })
+      this.panel.webview.onDidReceiveMessage((msg) => this.handleWebviewMessage(msg))
     );
 
     this.syncCurrentSnapshot();
@@ -68,7 +71,7 @@ export class PreviewPanelController implements vscode.Disposable {
     this.pushStateToWebview(snap);
 
     const newUdid = snap.device?.udid;
-    if (newUdid !== this.activeUdid) {
+    if (newUdid !== this.activeUdid || snap.phase === "connecting") {
       this.activeUdid = newUdid;
       this.session?.stop();
       if (newUdid) {
@@ -86,9 +89,6 @@ export class PreviewPanelController implements vscode.Disposable {
 
   private handleWebviewMessage(msg: any): void {
     switch (msg.command) {
-      case "frameAck":
-        this.session?.acknowledgeFrame();
-        break;
       case "connect":
         void vscode.commands.executeCommand("xtool.connectDevice");
         break;
@@ -102,17 +102,6 @@ export class PreviewPanelController implements vscode.Disposable {
       case "runLive":
         void vscode.commands.executeCommand("xtool.devLive");
         break;
-      case "tap":
-        this.session?.sendTap(Number(msg.x), Number(msg.y));
-        break;
-      case "swipe":
-        this.session?.sendSwipe(
-          Number(msg.x1),
-          Number(msg.y1),
-          Number(msg.x2),
-          Number(msg.y2)
-        );
-        break;
     }
   }
 
@@ -124,10 +113,12 @@ export class PreviewPanelController implements vscode.Disposable {
       this.panelDisposables.pop()?.dispose();
     }
     this.panel = undefined;
+    this.store.disconnect();
   }
 
   public dispose(): void {
     this.storeSubscription.dispose();
     this.closePanel();
+    this.relay.dispose();
   }
 }

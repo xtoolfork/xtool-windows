@@ -4,36 +4,72 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as readline from "readline";
+import { DeviceDiscoveryService } from "./DeviceDiscoveryService";
 import { ConnectionStore } from "./ConnectionStore";
+import { LocalFrameRelayServer } from "./LocalFrameRelayServer";
 import { DeviceErrorFormatter } from "./models";
 import { XtoolBinary } from "./XtoolBinary";
 
 export class DeviceStreamSession implements vscode.Disposable {
   private streamProcess: cp.ChildProcessWithoutNullStreams | undefined;
   private reconnectTimer: NodeJS.Timeout | undefined;
+  private generation = 0;
+  private monitor?: NodeJS.Timeout;
+  private route?: string;
+
+  private get cliFlags(): string[] {
+    if (this.store.mode !== "auto") return this.store.flags;
+    return this.route === "USB" ? ["--usb"] : this.route === "Wi-Fi" ? ["--network"] : [];
+  }
+
+  private watchRoute(udid: string): void {
+    const generation = this.generation;
+    const discovery = new DeviceDiscoveryService(this.binary);
+    const check = async () => {
+      const devices = await discovery.discoverDevices();
+      if (generation !== this.generation) return;
+      const available = devices.find(d => d.udid === udid)?.transport.split(" + ");
+      const preferred = available?.includes("usb") ? "USB" : available?.includes("wi-fi") ? "Wi-Fi" : undefined;
+      if (preferred && this.route && preferred !== this.route) {
+        this.restart();
+        return;
+      }
+      this.monitor = setTimeout(check, 4000);
+    };
+    this.monitor = setTimeout(check, 4000);
+  }
+
   private fallbackRunning = false;
-  private consumerBusy = false;
   private paused = false;
   private activeUdid: string | undefined;
   private consecutiveFailures = 0;
+  private usingNativeHevcMirror = false;
   private readonly tempFramePath: string;
-  private readonly frameEmitter = new vscode.EventEmitter<string>();
-
-  public readonly onDidReceiveFrame = this.frameEmitter.event;
+  private readonly extensionRoot: string;
 
   public constructor(
+    extensionUri: vscode.Uri,
     private readonly binary: XtoolBinary,
-    private readonly store: ConnectionStore
+    private readonly store: ConnectionStore,
+    private readonly relay: LocalFrameRelayServer
   ) {
+    this.extensionRoot = extensionUri.fsPath;
     this.tempFramePath = path.join(os.tmpdir(), `xtool_live_${process.pid}.png`);
+    this.relay.onTouchCommand((line) => this.handleTouchLine(line));
   }
 
   public start(udid: string): void {
     this.stop();
     this.activeUdid = udid;
-    this.consumerBusy = false;
     this.consecutiveFailures = 0;
-    this.spawnPersistentStream(udid);
+
+    if (this.store.mode === "auto") this.watchRoute(udid);
+    const mirrorExe = this.resolveNativeMirrorExe();
+    if (mirrorExe) {
+      this.spawnNativeHevcMirror(mirrorExe, udid);
+    } else {
+      this.spawnCliControlStream(udid);
+    }
   }
 
   public restart(): void {
@@ -42,67 +78,152 @@ export class DeviceStreamSession implements vscode.Disposable {
       return;
     }
     this.store.markConnecting("Reconnecting...");
-    this.start(dev.udid);
+    // PreviewPanelController restarts the session on the connecting transition.
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
   }
 
-  public acknowledgeFrame(): void {
-    this.consumerBusy = false;
+  private resolveNativeMirrorExe(): string | null {
+    const bundled = path.join(this.extensionRoot, "bin", "xtool-mirror.exe");
+    if (fs.existsSync(bundled)) {
+      return bundled;
+    }
+    return null;
   }
 
-  public sendTap(x: number, y: number): void {
-    const dev = this.store.activeDevice;
-    if (!dev) {
-      return;
+  private resolveFfmpegPath(): string {
+    // Check PATH first; fall back to WinGet Gyan.FFmpeg location on Windows if VS Code PATH isn't refreshed
+    const localAppData = process.env.LOCALAPPDATA;
+    if (localAppData) {
+      const wingetRoot = path.join(localAppData, "Microsoft", "WinGet", "Packages");
+      if (fs.existsSync(wingetRoot)) {
+        try {
+          for (const entry of fs.readdirSync(wingetRoot)) {
+            if (entry.startsWith("Gyan.FFmpeg")) {
+              const pkgDir = path.join(wingetRoot, entry);
+              for (const sub of fs.readdirSync(pkgDir)) {
+                const candidate = path.join(pkgDir, sub, "bin", "ffmpeg.exe");
+                if (fs.existsSync(candidate)) {
+                  return candidate;
+                }
+              }
+            }
+          }
+        } catch {}
+      }
     }
-    const fx = x.toFixed(4);
-    const fy = y.toFixed(4);
-    if (this.streamProcess && this.streamProcess.stdin.writable) {
-      this.streamProcess.stdin.write(`tap ${fx} ${fy}\n`);
-      return;
-    }
-    this.binary.exec(["control", "tap", "-u", dev.udid, fx, fy], 8000).catch(() => {});
+    return "ffmpeg";
   }
 
-  public sendSwipe(x1: number, y1: number, x2: number, y2: number): void {
-    const dev = this.store.activeDevice;
-    if (!dev) {
-      return;
+  /**
+   * 60 FPS Hardware HEVC CoreDevice DisplayService engine (`xtool-mirror.exe`).
+   * Emits `[u32 BE length][raw JPEG bytes]` frames directly on stdout and accepts
+   * real-time 60Hz `down / move / up / tap` HID reports on stdin.
+   */
+  private spawnNativeHevcMirror(mirrorExe: string, udid: string): void {
+    this.usingNativeHevcMirror = true;
+    let receivedFrame = false;
+    let stderrBuf = "";
+
+    try {
+      const ffmpegPath = this.resolveFfmpegPath();
+      const proc = cp.spawn(
+        mirrorExe,
+        ["--udid", udid, "--transport", this.store.mode, "--ffmpeg", ffmpegPath, "--width", "585"],
+        { stdio: ["pipe", "pipe", "pipe"] }
+      );
+      this.streamProcess = proc;
+
+      proc.stderr.on("data", (chunk: Buffer) => {
+        if (this.streamProcess !== proc) return;
+        const text = chunk.toString();
+        stderrBuf += text;
+        const route = stderrBuf.match(/TRANSPORT (USB|Wi-Fi)/)?.[1];
+        if (route) this.route = route;
+        if (stderrBuf.includes("READY") || receivedFrame) {
+          this.consecutiveFailures = 0;
+          this.store.markConnected(this.route);
+        }
+      });
+
+      // Parse length-prefixed [u32 BE len][JPEG bytes] binary stream with zero string allocation
+      let acc: Buffer = Buffer.alloc(0);
+      proc.stdout.on("data", (chunk: Buffer) => {
+        if (this.streamProcess !== proc) return;
+        acc = acc.length === 0 ? chunk : Buffer.concat([acc, chunk]);
+        while (acc.length >= 4) {
+          const frameLen = acc.readUInt32BE(0);
+          if (frameLen === 0 || frameLen > 5_000_000) {
+            acc = Buffer.alloc(0);
+            break;
+          }
+          if (acc.length < 4 + frameLen) {
+            break;
+          }
+          const jpeg = acc.subarray(4, 4 + frameLen);
+          acc = acc.subarray(4 + frameLen);
+
+          if (!receivedFrame) {
+            receivedFrame = true;
+            this.consecutiveFailures = 0;
+            this.store.markConnected(this.route);
+          }
+          if (!this.paused) {
+            this.relay.broadcastBinaryFrame(jpeg);
+          }
+        }
+      });
+
+      proc.once("error", err => {
+        if (this.streamProcess === proc) this.store.markError(err.message);
+      });
+      proc.on("exit", (code) => {
+        if (this.streamProcess !== proc) {
+          return;
+        }
+        this.streamProcess = undefined;
+        if (this.activeUdid !== udid) {
+          return;
+        }
+
+        // If ffmpeg is missing or HEVC negotiation unsupported on older iOS, fall back cleanly to `xtool control stream`
+        if (!receivedFrame && /spawn ffmpeg|DisplayService/i.test(stderrBuf)) {
+          this.spawnCliControlStream(udid);
+          return;
+        }
+
+        this.handleFailure(udid, stderrBuf || `Mirror exited (${code})`, () => {
+          this.spawnNativeHevcMirror(mirrorExe, udid);
+        });
+      });
+    } catch {
+      this.spawnCliControlStream(udid);
     }
-    const coords = [x1, y1, x2, y2].map((n) => n.toFixed(4));
-    if (this.streamProcess && this.streamProcess.stdin.writable) {
-      this.streamProcess.stdin.write(`swipe ${coords.join(" ")}\n`);
-      return;
-    }
-    this.binary.exec(["control", "swipe", "-u", dev.udid, ...coords], 8000).catch(() => {});
   }
 
-  public stop(): void {
-    this.activeUdid = undefined;
-    this.fallbackRunning = false;
-    this.consumerBusy = false;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = undefined;
+  private async spawnCliControlStream(udid: string): Promise<void> {
+    if (this.store.mode === "auto") {
+      const generation = this.generation;
+      const devices = await new DeviceDiscoveryService(this.binary).discoverDevices();
+      if (generation !== this.generation) return;
+      const available = devices.find(d => d.udid === udid)?.transport.split(" + ");
+      if (available?.includes("usb")) this.route = "USB";
+      else if (available?.includes("wi-fi")) this.route = "Wi-Fi";
+      else {
+        this.handleFailure(udid, "Device unavailable", () => void this.spawnCliControlStream(udid));
+        return;
+      }
     }
-    if (this.streamProcess) {
-      const proc = this.streamProcess;
-      this.streamProcess = undefined;
-      try {
-        proc.kill();
-      } catch {}
-    }
-  }
-
-  private spawnPersistentStream(udid: string): void {
+    this.usingNativeHevcMirror = false;
     let receivedFrame = false;
     let stderrBuffer = "";
 
     try {
-      const proc = this.binary.spawn(["control", "stream", "-u", udid, "--interval-ms", "0"]);
+      const flags = this.cliFlags;
+      this.route = flags.includes("--usb") ? "USB" : flags.includes("--network") ? "Wi-Fi" : undefined;
+      const proc = this.binary.spawn(["control", "stream", "-u", udid, ...flags, "--interval-ms", "0"]);
       this.streamProcess = proc;
 
       proc.stderr.on("data", (chunk: Buffer) => {
@@ -111,26 +232,29 @@ export class DeviceStreamSession implements vscode.Disposable {
 
       const reader = readline.createInterface({ input: proc.stdout });
       reader.on("line", (line: string) => {
+        if (this.streamProcess !== proc) return;
         if (line === "READY") {
           this.consecutiveFailures = 0;
-          this.store.markConnected();
+          this.store.markConnected(this.route);
           return;
         }
         if (line.startsWith("FRAME ")) {
           receivedFrame = true;
           this.consecutiveFailures = 0;
-          this.store.markConnected();
-          if (this.consumerBusy || this.paused) {
+          this.store.markConnected(this.route);
+          if (this.paused) {
             return;
           }
-          const base64 = line.slice(6).trim();
-          if (base64.length > 0) {
-            this.consumerBusy = true;
-            this.frameEmitter.fire(`data:image/png;base64,${base64}`);
+          const b64 = line.slice(6).trim();
+          if (b64.length > 0) {
+            this.relay.broadcastBinaryFrame(Buffer.from(b64, "base64"));
           }
         }
       });
 
+      proc.once("error", err => {
+        if (this.streamProcess === proc) this.store.markError(err.message);
+      });
       proc.on("exit", (code) => {
         reader.close();
         if (this.streamProcess !== proc) {
@@ -147,7 +271,7 @@ export class DeviceStreamSession implements vscode.Disposable {
         }
 
         this.handleFailure(udid, stderrBuffer || `Stream exited (${code})`, () => {
-          this.spawnPersistentStream(udid);
+          this.spawnCliControlStream(udid);
         });
       });
     } catch (err: any) {
@@ -156,9 +280,10 @@ export class DeviceStreamSession implements vscode.Disposable {
   }
 
   private startFallbackPump(udid: string): void {
+    const generation = this.generation;
     this.fallbackRunning = true;
     const pump = async () => {
-      if (!this.fallbackRunning || this.activeUdid !== udid) {
+      if (generation !== this.generation || !this.fallbackRunning || this.activeUdid !== udid) {
         return;
       }
       if (this.paused) {
@@ -166,26 +291,50 @@ export class DeviceStreamSession implements vscode.Disposable {
         return;
       }
       try {
-        await this.binary.exec(["control", "screenshot", "-u", udid, "-o", this.tempFramePath], 10000);
-        if (!this.fallbackRunning || this.activeUdid !== udid) {
+        await this.binary.exec(["control", "screenshot", "-u", udid, ...this.cliFlags, "-o", this.tempFramePath], 10000);
+        if (generation !== this.generation || !this.fallbackRunning || this.activeUdid !== udid) {
           return;
         }
         this.consecutiveFailures = 0;
-        this.store.markConnected();
-        if (!this.consumerBusy) {
-          const base64 = fs.readFileSync(this.tempFramePath).toString("base64");
-          this.consumerBusy = true;
-          this.frameEmitter.fire(`data:image/png;base64,${base64}`);
-        }
+        this.store.markConnected(this.route);
+        this.relay.broadcastBinaryFrame(fs.readFileSync(this.tempFramePath));
         setImmediate(pump);
       } catch (err: any) {
-        if (!this.fallbackRunning || this.activeUdid !== udid) {
+        if (generation !== this.generation || !this.fallbackRunning || this.activeUdid !== udid) {
           return;
         }
         this.handleFailure(udid, err?.message || "Screenshot failed", pump);
       }
     };
     void pump();
+  }
+
+  private handleTouchLine(line: string): void {
+    const dev = this.store.activeDevice;
+    if (!dev) {
+      return;
+    }
+
+    if (this.usingNativeHevcMirror && this.streamProcess && this.streamProcess.stdin.writable) {
+      this.streamProcess.stdin.write(`${line}\n`);
+      return;
+    }
+
+    // Translate tap/swipe for CLI fallback
+    const parts = line.split(/\s+/);
+    if (parts[0] === "tap" && parts.length >= 3) {
+      if (this.streamProcess && this.streamProcess.stdin.writable) {
+        this.streamProcess.stdin.write(`tap ${parts[1]} ${parts[2]}\n`);
+      } else {
+        this.binary.exec(["control", "tap", "-u", dev.udid, ...this.cliFlags, parts[1], parts[2]], 8000).catch(() => {});
+      }
+    } else if (parts[0] === "swipe" && parts.length >= 5) {
+      if (this.streamProcess && this.streamProcess.stdin.writable) {
+        this.streamProcess.stdin.write(`swipe ${parts.slice(1, 5).join(" ")}\n`);
+      } else {
+        this.binary.exec(["control", "swipe", "-u", dev.udid, ...this.cliFlags, ...parts.slice(1, 5)], 8000).catch(() => {});
+      }
+    }
   }
 
   private handleFailure(udid: string, rawMessage: string, retryCallback: () => void): void {
@@ -204,9 +353,27 @@ export class DeviceStreamSession implements vscode.Disposable {
     }, 2000);
   }
 
+  public stop(): void {
+    this.generation++;
+    clearTimeout(this.monitor);
+    this.route = undefined;
+    this.activeUdid = undefined;
+    this.fallbackRunning = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
+    if (this.streamProcess) {
+      const proc = this.streamProcess;
+      this.streamProcess = undefined;
+      try {
+        proc.kill();
+      } catch {}
+    }
+  }
+
   public dispose(): void {
     this.stop();
-    this.frameEmitter.dispose();
     try {
       if (fs.existsSync(this.tempFramePath)) {
         fs.unlinkSync(this.tempFramePath);
